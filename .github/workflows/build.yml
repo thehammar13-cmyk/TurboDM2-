@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare project, Mirror, Scroll, Poster & Crash fixes
+      - name: Prepare project and apply Stability, Back, Popup & Scroll fixes
         run: |
           if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
             TARGET_DIR="."
@@ -35,13 +35,19 @@ jobs:
 
           root = sys.argv[1]
           src_dir = os.path.join(root, "app", "src", "main", "java")
+          res_dir = os.path.join(root, "app", "src", "main", "res", "layout")
 
-          def wrap_fun_try_catch(txt, fun_name):
-              m = re.search(r'(fun\s+' + re.escape(fun_name) + r'\s*\([^)]*\)\s*(?::\s*Unit\s*)?\{)', txt)
-              if not m:
-                  return txt
-              start = m.end() - 1
-              depth, i, n = 0, start, len(txt)
+          AD_DOMAINS = [
+              "inkvm.com", "popads.net", "popcash.net", "propellerads.com",
+              "adsterra.com", "monetag.com", "exoclick.com", "clickadu.com",
+              "hilltopads.net", "highperformanceformat.com", "profitablegate.com",
+              "effectivegatecpm.com", "alwingulla.com", "acscdn.com",
+              "tsyndicate.com", "realsrv.com", "pushame.com", "onmarshtompor.com",
+              "topcreativeformat.com", "wayfarerorthodox.com"
+          ]
+
+          def find_brace(txt, open_pos):
+              depth, i, n = 0, open_pos, len(txt)
               in_s = in_c = in_lc = in_bc = False
               while i < n:
                   c, nxt = txt[i], (txt[i+1] if i+1 < n else '')
@@ -64,12 +70,70 @@ jobs:
                       elif c == '}':
                           depth -= 1
                           if depth == 0:
-                              body = txt[start+1:i]
-                              if "catch (_: Throwable)" in body:
-                                  return txt
-                              return txt[:start+1] + "\n        try {" + body + "\n        } catch (_: Throwable) {}\n    " + txt[i:]
+                              return i
                   i += 1
+              return -1
+
+          def wrap_fun_try_catch(txt, fun_name):
+              m = re.search(r'(fun\s+' + re.escape(fun_name) + r'\s*\([^)]*\)\s*(?::\s*Unit\s*)?\{)', txt)
+              if not m:
+                  return txt
+              start = m.end() - 1
+              end = find_brace(txt, start)
+              if end == -1:
+                  return txt
+              body = txt[start+1:end]
+              if "catch (_: Throwable)" in body:
+                  return txt
+              return txt[:start+1] + "\n        try {" + body + "\n        } catch (_: Throwable) {}\n    " + txt[end:]
+
+          def neutralize_scroll_hide(txt):
+              pos = 0
+              keys = ("GONE", "VISIBLE", "visibility", "translationY", "animate()", "Bar", "bar", "Chrome", "chrome", "Header", "header", "hide", "Hide", "pill", "Pill")
+              while True:
+                  m = re.search(r'setOnScrollChangeListener\s*\{', txt[pos:])
+                  if not m:
+                      break
+                  open_b = pos + m.end() - 1
+                  close_b = find_brace(txt, open_b)
+                  if close_b == -1:
+                      break
+                  body = txt[open_b+1:close_b]
+                  if any(k in body for k in keys):
+                      rep = " _, _, _, _, _ -> "
+                      txt = txt[:open_b+1] + rep + txt[close_b:]
+                      pos = open_b + 1 + len(rep) + 1
+                  else:
+                      pos = close_b + 1
               return txt
+
+          def inject_ad_block_override_url(txt):
+              if "inkvm.com" in txt:
+                  return txt
+              pat = re.compile(
+                  r'override\s+fun\s+shouldOverrideUrlLoading\s*\(\s*\w+\s*:\s*[^,]+,\s*(\w+)\s*:\s*(?:android\.webkit\.)?(WebResourceRequest|String)\??\s*\)\s*:\s*Boolean\s*\{',
+                  re.M
+              )
+              ad_kt = ", ".join(f'"{d}"' for d in AD_DOMAINS)
+              out, last = [], 0
+              for m in pat.finditer(txt):
+                  out.append(txt[last:m.end()])
+                  pname, ptype = m.group(1), m.group(2)
+                  expr = f'{pname}?.url?.toString().orEmpty().lowercase()' if ptype == 'WebResourceRequest' else f'{pname}.orEmpty().lowercase()'
+                  out.append(f"\n                val _u = {expr}\n                if (listOf({ad_kt}).any {{ _u.contains(it) }}) return true\n")
+                  last = m.end()
+              out.append(txt[last:])
+              return "".join(out)
+
+          if os.path.isdir(res_dir):
+              for fn in os.listdir(res_dir):
+                  if fn.endswith(".xml"):
+                      p = os.path.join(res_dir, fn)
+                      x = open(p, "r", encoding="utf-8").read()
+                      nx = re.sub(r'\s+app:layout_scrollFlags="[^"]*"', '', x)
+                      if nx != x:
+                          open(p, "w", encoding="utf-8").write(nx)
+                          print("Patched layout:", p)
 
           for dp, _, files in os.walk(src_dir):
               for fn in files:
@@ -78,6 +142,15 @@ jobs:
                   path = os.path.join(dp, fn)
                   txt = open(path, "r", encoding="utf-8").read()
                   orig = txt
+
+                  if "doubleclick.net" in txt and "inkvm.com" not in txt:
+                      extra = ", ".join(f'"{d}"' for d in AD_DOMAINS)
+                      txt = txt.replace('"doubleclick.net"', f'"doubleclick.net", {extra}', 1)
+
+                  txt = re.sub(r'setSupportMultipleWindows\s*\(\s*true\s*\)', 'setSupportMultipleWindows(false)', txt)
+                  txt = re.sub(r'javaScriptCanOpenWindowsAutomatically\s*=\s*true', 'javaScriptCanOpenWindowsAutomatically = false', txt)
+                  txt = inject_ad_block_override_url(txt)
+                  txt = neutralize_scroll_hide(txt)
 
                   txt = re.sub(
                       r'mutableListOf\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*\(\s*\)',
@@ -136,15 +209,15 @@ jobs:
                           txt
                       )
 
-                  if fn == "MainActivity.kt" and "turbodm_crash.txt" not in txt:
-                      crash_hook = (
+                  if fn == "MainActivity.kt" and "turbodm_back_guard" not in txt:
+                      hooks = (
                           "\n        run {\n"
                           "            val cf = java.io.File(getExternalFilesDir(null) ?: filesDir, \"turbodm_crash.txt\")\n"
                           "            if (cf.exists()) {\n"
                           "                val msg = runCatching { cf.readText().take(1500) }.getOrDefault(\"\")\n"
                           "                cf.delete()\n"
                           "                if (msg.isNotBlank()) {\n"
-                          "                    android.app.AlertDialog.Builder(this)\n"
+                          "                    android.app.AlertDialog.Builder(this@MainActivity)\n"
                           "                        .setTitle(\"تقرير آخر عطل\")\n"
                           "                        .setMessage(msg)\n"
                           "                        .setPositiveButton(\"حسناً\", null)\n"
@@ -156,9 +229,40 @@ jobs:
                           "                runCatching { cf.writeText(android.util.Log.getStackTraceString(e)) }\n"
                           "                prev?.uncaughtException(t, e)\n"
                           "            }\n"
+                          "            var lastBackMs = 0L\n"
+                          "            window.decorView.post {\n"
+                          "                onBackPressedDispatcher.addCallback(this@MainActivity, object : androidx.activity.OnBackPressedCallback(true) {\n"
+                          "                    private fun findBackableWv(v: android.view.View, visOnly: Boolean): android.webkit.WebView? {\n"
+                          "                        if (v is android.webkit.WebView) {\n"
+                          "                            if ((!visOnly || v.visibility == android.view.View.VISIBLE) && v.canGoBack()) return v\n"
+                          "                        }\n"
+                          "                        if (v is android.view.ViewGroup) {\n"
+                          "                            for (i in v.childCount - 1 downTo 0) {\n"
+                          "                                val hit = findBackableWv(v.getChildAt(i), visOnly)\n"
+                          "                                if (hit != null) return hit\n"
+                          "                            }\n"
+                          "                        }\n"
+                          "                        return null\n"
+                          "                    }\n"
+                          "                    override fun handleOnBackPressed() {\n"
+                          "                        val wv = findBackableWv(window.decorView, true) ?: findBackableWv(window.decorView, false)\n"
+                          "                        if (wv != null) {\n"
+                          "                            wv.goBack()\n"
+                          "                            return\n"
+                          "                        }\n"
+                          "                        val now = System.currentTimeMillis()\n"
+                          "                        if (now - lastBackMs < 2000L) {\n"
+                          "                            finish()\n"
+                          "                        } else {\n"
+                          "                            lastBackMs = now\n"
+                          "                            android.widget.Toast.makeText(this@MainActivity, \"اضغط رجوع مرة أخرى للخروج\", android.widget.Toast.LENGTH_SHORT).show()\n"
+                          "                        }\n"
+                          "                    }\n"
+                          "                })\n"
+                          "            }\n"
                           "        }\n"
                       )
-                      txt = re.sub(r'(super\.onCreate\([^\)]*\))', r'\1' + crash_hook, txt, count=1)
+                      txt = re.sub(r'(super\.onCreate\([^\)]*\))', r'\1' + hooks, txt, count=1)
 
                   if txt != orig:
                       open(path, "w", encoding="utf-8").write(txt)
