@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare project, Mirror, Scroll & Crash fixes
+      - name: Prepare project, Mirror, Scroll, Poster & Crash fixes
         run: |
           if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
             TARGET_DIR="."
@@ -36,6 +36,41 @@ jobs:
           root = sys.argv[1]
           src_dir = os.path.join(root, "app", "src", "main", "java")
 
+          def wrap_fun_try_catch(txt, fun_name):
+              m = re.search(r'(fun\s+' + re.escape(fun_name) + r'\s*\([^)]*\)\s*(?::\s*Unit\s*)?\{)', txt)
+              if not m:
+                  return txt
+              start = m.end() - 1
+              depth, i, n = 0, start, len(txt)
+              in_s = in_c = in_lc = in_bc = False
+              while i < n:
+                  c, nxt = txt[i], (txt[i+1] if i+1 < n else '')
+                  if in_lc:
+                      if c == '\n': in_lc = False
+                  elif in_bc:
+                      if c == '*' and nxt == '/': in_bc = False; i += 1
+                  elif in_s:
+                      if c == '\\': i += 1
+                      elif c == '"': in_s = False
+                  elif in_c:
+                      if c == '\\': i += 1
+                      elif c == "'": in_c = False
+                  else:
+                      if c == '/' and nxt == '/': in_lc = True; i += 1
+                      elif c == '/' and nxt == '*': in_bc = True; i += 1
+                      elif c == '"': in_s = True
+                      elif c == "'": in_c = True
+                      elif c == '{': depth += 1
+                      elif c == '}':
+                          depth -= 1
+                          if depth == 0:
+                              body = txt[start+1:i]
+                              if "catch (_: Throwable)" in body:
+                                  return txt
+                              return txt[:start+1] + "\n        try {" + body + "\n        } catch (_: Throwable) {}\n    " + txt[i:]
+                  i += 1
+              return txt
+
           for dp, _, files in os.walk(src_dir):
               for fn in files:
                   if not fn.endswith(".kt"):
@@ -43,6 +78,26 @@ jobs:
                   path = os.path.join(dp, fn)
                   txt = open(path, "r", encoding="utf-8").read()
                   orig = txt
+
+                  txt = re.sub(
+                      r'mutableListOf\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*\(\s*\)',
+                      r'java.util.concurrent.CopyOnWriteArrayList<\1>()',
+                      txt
+                  )
+                  txt = re.sub(
+                      r'(:\s*MutableList\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*=\s*)mutableListOf\s*\(\s*\)',
+                      r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()',
+                      txt
+                  )
+                  txt = re.sub(
+                      r'((?:media|sniff|video|stream|detected)[A-Za-z0-9_]*\s*:\s*MutableList\s*<\s*([^>]+)\s*>\s*=\s*)mutableListOf\s*\(\s*\)',
+                      r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()',
+                      txt,
+                      flags=re.I
+                  )
+
+                  if "fun updateFloatingMediaButtons" in txt:
+                      txt = wrap_fun_try_catch(txt, "updateFloatingMediaButtons")
 
                   if "setOnRefreshListener" in txt and "setOnChildScrollUpCallback" not in txt:
                       def repl_swipe(m):
@@ -71,6 +126,13 @@ jobs:
                       txt = re.sub(
                           r'(object\s*:\s*(?:android\.webkit\.)?WebViewClient\s*\(\s*\)\s*\{)',
                           r'\1\n            override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { return true }',
+                          txt
+                      )
+
+                  if "WebChromeClient()" in txt and "getDefaultVideoPoster" not in txt:
+                      txt = re.sub(
+                          r'(object\s*:\s*(?:android\.webkit\.)?WebChromeClient\s*\(\s*\)\s*\{)',
+                          r'\1\n            override fun getDefaultVideoPoster(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)',
                           txt
                       )
 
