@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare project directory, Google Maven Mirror and fix Kotlin var
+      - name: Prepare project, Mirror, Scroll & Crash fixes
         run: |
           if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
             TARGET_DIR="."
@@ -29,6 +29,79 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> "$GITHUB_ENV"
           sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral()|g' "$TARGET_DIR/settings.gradle.kts"
           sed -i 's/var n[[:space:]]*:[[:space:]]*Int\([[:space:]]*\($\|;\)\)/var n: Int = 0\1/g' "$TARGET_DIR/app/src/main/java/com/turbodm/browser/download/TurboDownloadManager.kt"
+
+          python3 - "$TARGET_DIR" << 'PYEOF'
+          import os, re, sys
+
+          root = sys.argv[1]
+          src_dir = os.path.join(root, "app", "src", "main", "java")
+
+          for dp, _, files in os.walk(src_dir):
+              for fn in files:
+                  if not fn.endswith(".kt"):
+                      continue
+                  path = os.path.join(dp, fn)
+                  txt = open(path, "r", encoding="utf-8").read()
+                  orig = txt
+
+                  if "setOnRefreshListener" in txt and "setOnChildScrollUpCallback" not in txt:
+                      def repl_swipe(m):
+                          ind, pref = m.group(1), m.group(2)
+                          patch = (
+                              f"{ind}{pref}setDistanceToTriggerSync(400)\n"
+                              f"{ind}{pref}setOnChildScrollUpCallback {{ parent, _ ->\n"
+                              f"{ind}    fun canWvScrollUp(v: android.view.View): Boolean {{\n"
+                              f"{ind}        if (v is android.webkit.WebView && v.visibility == android.view.View.VISIBLE) {{\n"
+                              f"{ind}            if (v.scrollY > 2 || v.canScrollVertically(-1)) return true\n"
+                              f"{ind}        }}\n"
+                              f"{ind}        if (v is android.view.ViewGroup) {{\n"
+                              f"{ind}            for (i in 0 until v.childCount) {{\n"
+                              f"{ind}                if (canWvScrollUp(v.getChildAt(i))) return true\n"
+                              f"{ind}            }}\n"
+                              f"{ind}        }}\n"
+                              f"{ind}        return false\n"
+                              f"{ind}    }}\n"
+                              f"{ind}    canWvScrollUp(parent)\n"
+                              f"{ind}}}\n"
+                          )
+                          return patch + m.group(0)
+                      txt = re.sub(r'^([ \t]*)((?:[\w?.]+\.)?)setOnRefreshListener\s*(?:\{|\()', repl_swipe, txt, flags=re.M)
+
+                  if "WebViewClient()" in txt and "onRenderProcessGone" not in txt:
+                      txt = re.sub(
+                          r'(object\s*:\s*(?:android\.webkit\.)?WebViewClient\s*\(\s*\)\s*\{)',
+                          r'\1\n            override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { return true }',
+                          txt
+                      )
+
+                  if fn == "MainActivity.kt" and "turbodm_crash.txt" not in txt:
+                      crash_hook = (
+                          "\n        run {\n"
+                          "            val cf = java.io.File(getExternalFilesDir(null) ?: filesDir, \"turbodm_crash.txt\")\n"
+                          "            if (cf.exists()) {\n"
+                          "                val msg = runCatching { cf.readText().take(1500) }.getOrDefault(\"\")\n"
+                          "                cf.delete()\n"
+                          "                if (msg.isNotBlank()) {\n"
+                          "                    android.app.AlertDialog.Builder(this)\n"
+                          "                        .setTitle(\"تقرير آخر عطل\")\n"
+                          "                        .setMessage(msg)\n"
+                          "                        .setPositiveButton(\"حسناً\", null)\n"
+                          "                        .show()\n"
+                          "                }\n"
+                          "            }\n"
+                          "            val prev = Thread.getDefaultUncaughtExceptionHandler()\n"
+                          "            Thread.setDefaultUncaughtExceptionHandler { t, e ->\n"
+                          "                runCatching { cf.writeText(android.util.Log.getStackTraceString(e)) }\n"
+                          "                prev?.uncaughtException(t, e)\n"
+                          "            }\n"
+                          "        }\n"
+                      )
+                      txt = re.sub(r'(super\.onCreate\([^\)]*\))', r'\1' + crash_hook, txt, count=1)
+
+                  if txt != orig:
+                      open(path, "w", encoding="utf-8").write(txt)
+                      print("Patched:", path)
+          PYEOF
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
