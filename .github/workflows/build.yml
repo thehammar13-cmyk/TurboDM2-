@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare project and apply Stability, Back, Popup & Scroll fixes
+      - name: Prepare project, Back-to-Home, Eye-Comfort & YouTube Dual-Player
         run: |
           if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
             TARGET_DIR="."
@@ -29,6 +29,453 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> "$GITHUB_ENV"
           sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }; mavenCentral()|g' "$TARGET_DIR/settings.gradle.kts"
           sed -i 's/var n[[:space:]]*:[[:space:]]*Int\([[:space:]]*\($\|;\)\)/var n: Int = 0\1/g' "$TARGET_DIR/app/src/main/java/com/turbodm/browser/download/TurboDownloadManager.kt"
+
+          mkdir -p "$TARGET_DIR/app/src/main/java/com/turbodm/browser"
+          cat << 'KTEOF' > "$TARGET_DIR/app/src/main/java/com/turbodm/browser/TurboPatchHelper.kt"
+          package com.turbodm.browser
+
+          import android.annotation.SuppressLint
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.graphics.Bitmap
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.util.Log
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.webkit.ConsoleMessage
+          import android.webkit.RenderProcessGoneDetail
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.ComponentActivity
+          import androidx.activity.OnBackPressedCallback
+          import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+          import java.io.File
+          import java.lang.ref.WeakReference
+
+          object TurboPatchHelper {
+              @Volatile var isVideoFullscreen: Boolean = false
+              private var activityRef: WeakReference<ComponentActivity>? = null
+              private var pipContainer: View? = null
+              private var pipWebView: WebView? = null
+              private var pipMuted: Boolean = false
+              private var pipExpanded: Boolean = false
+
+              fun installCoreHooks(
+                  activity: ComponentActivity,
+                  speedDialIdNames: List<String>,
+                  homeBtnIdNames: List<String>,
+                  goHomeFn: (() -> Boolean)?
+              ) {
+                  activityRef = WeakReference(activity)
+                  val cf = File(activity.getExternalFilesDir(null) ?: activity.filesDir, "turbodm_crash.txt")
+                  if (cf.exists()) {
+                      val msg = runCatching { cf.readText().take(1500) }.getOrDefault("")
+                      cf.delete()
+                      if (msg.isNotBlank()) {
+                          AlertDialog.Builder(activity)
+                              .setTitle("تقرير آخر عطل")
+                              .setMessage(msg)
+                              .setPositiveButton("حسناً", null)
+                              .show()
+                      }
+                  }
+                  val prev = Thread.getDefaultUncaughtExceptionHandler()
+                  Thread.setDefaultUncaughtExceptionHandler { t, e ->
+                      runCatching { cf.writeText(Log.getStackTraceString(e)) }
+                      prev?.uncaughtException(t, e)
+                  }
+
+                  activity.window.decorView.postDelayed({
+                      installTopBarLock(activity, speedDialIdNames)
+                  }, 300L)
+
+                  var lastBackMs = 0L
+                  activity.window.decorView.post {
+                      activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
+                          override fun handleOnBackPressed() {
+                              if (isVideoFullscreen) {
+                                  isEnabled = false
+                                  activity.onBackPressedDispatcher.onBackPressed()
+                                  isEnabled = true
+                                  return
+                              }
+                              val speedDialView = findViewByIdNames(activity, speedDialIdNames)
+                              val isHomeNow = isSpeedDialVisible(activity, speedDialView)
+                              if (!isHomeNow) {
+                                  val wv = findBackableWv(activity.window.decorView, true)
+                                      ?: findBackableWv(activity.window.decorView, false)
+                                  if (wv != null) {
+                                      wv.goBack()
+                                      return
+                                  }
+                                  if (navigateToHome(activity, speedDialView, homeBtnIdNames, goHomeFn)) {
+                                      return
+                                  }
+                              }
+                              val now = System.currentTimeMillis()
+                              if (now - lastBackMs < 2000L) {
+                                  closePip()
+                                  activity.finish()
+                              } else {
+                                  lastBackMs = now
+                                  Toast.makeText(activity, "اضغط رجوع مرة أخرى للخروج", Toast.LENGTH_SHORT).show()
+                              }
+                          }
+                      })
+                  }
+              }
+
+              private fun findViewByIdNames(activity: Activity, names: List<String>): View? {
+                  for (name in names) {
+                      val id = activity.resources.getIdentifier(name, "id", activity.packageName)
+                      if (id != 0) activity.findViewById<View>(id)?.let { return it }
+                  }
+                  return null
+              }
+
+              private fun isSpeedDialVisible(activity: Activity, speedDialView: View?): Boolean {
+                  if (speedDialView != null) return speedDialView.visibility == View.VISIBLE && speedDialView.isShown
+                  val activeWv = findVisibleWebView(activity.window.decorView) ?: return true
+                  val u = activeWv.url.orEmpty()
+                  return u.isBlank() || u == "about:blank" || u.startsWith("file:///android_asset")
+              }
+
+              private fun navigateToHome(
+                  activity: Activity,
+                  speedDialView: View?,
+                  homeBtnIdNames: List<String>,
+                  goHomeFn: (() -> Boolean)?
+              ): Boolean {
+                  if (goHomeFn != null && runCatching { goHomeFn() }.getOrDefault(false)) return true
+                  findViewByIdNames(activity, homeBtnIdNames)?.let {
+                      it.performClick()
+                      return true
+                  }
+                  if (speedDialView != null) {
+                      speedDialView.visibility = View.VISIBLE
+                      speedDialView.bringToFront()
+                      findVisibleWebView(activity.window.decorView)?.let { wv ->
+                          wv.stopLoading()
+                          wv.visibility = View.GONE
+                      }
+                      findFirstEditText(activity.window.decorView)?.setText("")
+                      return true
+                  }
+                  return false
+              }
+
+              private fun installTopBarLock(activity: Activity, speedDialIdNames: List<String>) {
+                  runCatching {
+                      val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+                      val editText = findFirstEditText(root) ?: return
+                      val speedDialView = findViewByIdNames(activity, speedDialIdNames)
+                      val targets = mutableListOf<View>()
+                      var cur: View? = editText
+                      while (cur != null && cur != root) {
+                          if (!containsWebViewOrSwipe(cur)) {
+                              if (cur.visibility == View.VISIBLE) targets.add(cur)
+                          } else break
+                          cur = cur.parent as? View
+                      }
+                      val topContainer = targets.lastOrNull()
+                      val parentVg = topContainer?.parent as? ViewGroup
+                      if (parentVg != null) {
+                          val idx = parentVg.indexOfChild(topContainer)
+                          if (idx >= 0 && idx + 1 < parentVg.childCount) {
+                              val nextSibling = parentVg.getChildAt(idx + 1)
+                              val name = runCatching {
+                                  if (nextSibling.id != View.NO_ID) activity.resources.getResourceEntryName(nextSibling.id).lowercase() else ""
+                              }.getOrDefault("")
+                              val excluded = name.contains("speed") || name.contains("dial") || name.contains("home") ||
+                                  name.contains("find") || name.contains("progress") || name.contains("floating")
+                              if (!excluded && nextSibling !== speedDialView && !containsWebViewOrSwipe(nextSibling) &&
+                                  nextSibling.visibility == View.VISIBLE && nextSibling.height in 1..dp(activity, 76)
+                              ) targets.add(nextSibling)
+                          }
+                      }
+                      if (targets.isEmpty()) return
+                      root.viewTreeObserver.addOnGlobalLayoutListener {
+                          if (isVideoFullscreen) return@addOnGlobalLayoutListener
+                          for (v in targets) {
+                              if (v.visibility != View.VISIBLE || v.translationY != 0f || v.alpha < 0.99f) {
+                                  v.animate().cancel()
+                                  v.translationY = 0f
+                                  v.alpha = 1f
+                                  v.visibility = View.VISIBLE
+                              }
+                          }
+                      }
+                  }
+              }
+
+              private fun findFirstEditText(v: View): EditText? {
+                  if (v is EditText) return v
+                  if (v is ViewGroup) for (i in 0 until v.childCount) findFirstEditText(v.getChildAt(i))?.let { return it }
+                  return null
+              }
+
+              private fun containsWebViewOrSwipe(v: View): Boolean {
+                  if (v is WebView || v is SwipeRefreshLayout) return true
+                  if (v is ViewGroup) for (i in 0 until v.childCount) if (containsWebViewOrSwipe(v.getChildAt(i))) return true
+                  return false
+              }
+
+              private fun findBackableWv(v: View, visOnly: Boolean): WebView? {
+                  if (v is WebView && v !== pipWebView && (!visOnly || v.visibility == View.VISIBLE) && v.canGoBack()) return v
+                  if (v is ViewGroup) for (i in v.childCount - 1 downTo 0) findBackableWv(v.getChildAt(i), visOnly)?.let { return it }
+                  return null
+              }
+
+              private fun findVisibleWebView(v: View): WebView? {
+                  if (v is WebView && v !== pipWebView && v.visibility == View.VISIBLE) return v
+                  if (v is ViewGroup) for (i in v.childCount - 1 downTo 0) findVisibleWebView(v.getChildAt(i))?.let { return it }
+                  return null
+              }
+
+              fun onPageFinished(view: WebView?, url: String?) {
+                  if (view == null || view === pipWebView) return
+                  val u = url.orEmpty().lowercase()
+                  runCatching {
+                      view.settings.mediaPlaybackRequiresUserGesture = false
+                      if (u.startsWith("http")) view.visibility = View.VISIBLE
+                  }
+                  if (u.contains("sirtv") || u.contains("tv-sir") || u.contains("sitv.") || u.contains("kooora")) {
+                      val js = """
+                          (function(){
+                            if(!document.getElementById('tdm-eye-sir')){
+                              var st=document.createElement('style'); st.id='tdm-eye-sir';
+                              st.textContent='html,body{background:#121418!important;color:#dce1e8!important;overscroll-behavior:contain!important;}*{animation:none!important;transition:none!important;}a[href*="t.me"],a[href*="telegram"],a[href*="play.google.com"],a[href*="inkvm"],[class*="popup"],[id*="popup"]{display:none!important;}';
+                              (document.head||document.documentElement).appendChild(st);
+                            }
+                            function cleanAds(){
+                              var kws=['المراهنات','توقعات مباريات','انضم الآن','كورة بلس','Google Play','اضغط هنا'];
+                              var nodes=document.querySelectorAll('div,section,aside,a');
+                              for(var i=0;i<nodes.length;i++){
+                                var el=nodes[i];
+                                if(el.querySelector('video,iframe')) continue;
+                                var t=(el.innerText||'').trim();
+                                if(t.length>0 && t.length<260){
+                                  for(var k=0;k<kws.length;k++){
+                                    if(t.indexOf(kws[k])!==-1){ el.style.setProperty('display','none','important'); break; }
+                                  }
+                                }
+                              }
+                            }
+                            cleanAds(); setTimeout(cleanAds, 900); setTimeout(cleanAds, 2400);
+                          })();
+                      """.trimIndent()
+                      view.evaluateJavascript(js, null)
+                  }
+                  if (u.contains("youtube.com")) {
+                      val ytJs = """
+                          (function(){
+                            if(!document.getElementById('tdm-eye-yt')){
+                              var st=document.createElement('style'); st.id='tdm-eye-yt';
+                              st.textContent='html,body{background:#0f0f0f!important;overscroll-behavior:contain!important;}ytm-mealbar-promo-renderer,ytm-promoted-sparkles-web-renderer,ytm-ad-slot-renderer{display:none!important;}';
+                              (document.head||document.documentElement).appendChild(st);
+                            }
+                            if(window.__tdmYtDualInstalled) return;
+                            window.__tdmYtDualInstalled=true;
+                            var timer=null, sx=0, sy=0, fired=false;
+                            function extractVid(el){
+                              var cur=el;
+                              for(var d=0; d<8 && cur; d++){
+                                if(cur.tagName==='A' && cur.href){
+                                  var m=cur.href.match(/(?:watch\?v=|\/shorts\/)([A-Za-z0-9_-]{11})/);
+                                  if(m) return m[1];
+                                }
+                                if(cur.querySelector){
+                                  var a=cur.querySelector('a[href*="/watch?v="],a[href*="/shorts/"]');
+                                  if(a && a.href){
+                                    var m2=a.href.match(/(?:watch\?v=|\/shorts\/)([A-Za-z0-9_-]{11})/);
+                                    if(m2) return m2[1];
+                                  }
+                                }
+                                cur=cur.parentElement;
+                              }
+                              return null;
+                            }
+                            document.addEventListener('touchstart', function(e){
+                              if(!e.touches || e.touches.length!==1) return;
+                              fired=false; sx=e.touches[0].clientX; sy=e.touches[0].clientY;
+                              var vid=extractVid(e.target);
+                              if(!vid) return;
+                              clearTimeout(timer);
+                              timer=setTimeout(function(){
+                                fired=true;
+                                if(navigator.vibrate) try{navigator.vibrate(40);}catch(_){}
+                                var mainV=document.querySelector('video');
+                                var wasPlaying=mainV && !mainV.paused;
+                                console.log('TURBODM_PIP:'+vid);
+                                if(wasPlaying){
+                                  [400, 1000, 1800, 2800].forEach(function(ms){
+                                    setTimeout(function(){
+                                      var v=document.querySelector('video');
+                                      if(v && v.paused) try{v.play();}catch(_){}
+                                    }, ms);
+                                  });
+                                }
+                              }, 1500);
+                            }, {passive:true});
+                            document.addEventListener('touchmove', function(e){
+                              if(!timer || !e.touches || !e.touches.length) return;
+                              if(Math.abs(e.touches[0].clientX-sx)>18 || Math.abs(e.touches[0].clientY-sy)>18){ clearTimeout(timer); timer=null; }
+                            }, {passive:true});
+                            function cancelT(){ if(timer){clearTimeout(timer); timer=null;} }
+                            document.addEventListener('touchend', cancelT, {passive:true});
+                            document.addEventListener('touchcancel', cancelT, {passive:true});
+                            document.addEventListener('click', function(e){ if(fired){ fired=false; e.preventDefault(); e.stopPropagation(); } }, true);
+                            document.addEventListener('contextmenu', function(e){ if(fired){ e.preventDefault(); } }, true);
+                          })();
+                      """.trimIndent()
+                      view.evaluateJavascript(ytJs, null)
+                  }
+              }
+
+              fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
+                  val msg = cm?.message().orEmpty()
+                  if (msg.startsWith("TURBODM_PIP:")) {
+                      val vid = msg.removePrefix("TURBODM_PIP:").trim()
+                      val act = activityRef?.get()
+                      if (vid.length == 11 && act != null && !act.isFinishing) {
+                          act.runOnUiThread { openFloatingYouTube(act, vid) }
+                          return true
+                      }
+                  }
+                  return false
+              }
+
+              @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+              fun openFloatingYouTube(activity: Activity, videoId: String) {
+                  val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+                  closePip()
+                  pipMuted = false
+                  pipExpanded = false
+
+                  val box = LinearLayout(activity).apply {
+                      orientation = LinearLayout.VERTICAL
+                      elevation = dp(activity, 14).toFloat()
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#181B22"))
+                          cornerRadius = dp(activity, 12).toFloat()
+                          setStroke(dp(activity, 1), Color.parseColor("#3B82F6"))
+                      }
+                      clipToOutline = true
+                  }
+                  val lp = FrameLayout.LayoutParams(dp(activity, 255), dp(activity, 180)).apply {
+                      gravity = Gravity.BOTTOM or Gravity.END
+                      setMargins(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 70))
+                  }
+                  val header = LinearLayout(activity).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setBackgroundColor(Color.parseColor("#20242E"))
+                      setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 4), dp(activity, 2))
+                  }
+                  val titleTv = TextView(activity).apply {
+                      text = "مشغّل 2 • اسحب"
+                      setTextColor(Color.WHITE)
+                      textSize = 11f
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  val muteBtn = TextView(activity).apply {
+                      text = "🔊"; textSize = 14f
+                      setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2))
+                      setOnClickListener {
+                          pipMuted = !pipMuted
+                          text = if (pipMuted) "🔇" else "🔊"
+                          pipWebView?.evaluateJavascript(
+                              "document.querySelectorAll('video').forEach(function(v){v.muted=${pipMuted};if(!v.muted&&v.paused)v.play();});",
+                              null
+                          )
+                      }
+                  }
+                  val sizeBtn = TextView(activity).apply {
+                      text = "⤢"; setTextColor(Color.WHITE); textSize = 14f
+                      setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2))
+                      setOnClickListener {
+                          pipExpanded = !pipExpanded
+                          val p = box.layoutParams
+                          p.width = dp(activity, if (pipExpanded) 340 else 255)
+                          p.height = dp(activity, if (pipExpanded) 235 else 180)
+                          box.layoutParams = p
+                      }
+                  }
+                  val closeBtn = TextView(activity).apply {
+                      text = "✕"; setTextColor(Color.parseColor("#FF6B6B")); textSize = 15f
+                      setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2))
+                      setOnClickListener { closePip() }
+                  }
+                  header.addView(titleTv); header.addView(muteBtn); header.addView(sizeBtn); header.addView(closeBtn)
+
+                  var downRawX = 0f; var downRawY = 0f; var startTX = 0f; var startTY = 0f
+                  header.setOnTouchListener { _, ev ->
+                      when (ev.action) {
+                          MotionEvent.ACTION_DOWN -> { downRawX = ev.rawX; downRawY = ev.rawY; startTX = box.translationX; startTY = box.translationY; true }
+                          MotionEvent.ACTION_MOVE -> { box.translationX = startTX + (ev.rawX - downRawX); box.translationY = startTY + (ev.rawY - downRawY); true }
+                          else -> false
+                      }
+                  }
+
+                  val wv = WebView(activity).apply {
+                      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                      setBackgroundColor(Color.BLACK)
+                      setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                      settings.javaScriptEnabled = true
+                      settings.domStorageEnabled = true
+                      settings.mediaPlaybackRequiresUserGesture = false
+                      settings.setSupportMultipleWindows(false)
+                      settings.javaScriptCanOpenWindowsAutomatically = false
+                      webChromeClient = object : WebChromeClient() {
+                          override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                      }
+                      webViewClient = object : WebViewClient() {
+                          override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean { closePip(); return true }
+                          override fun onPageFinished(view: WebView?, url: String?) {
+                              super.onPageFinished(view, url)
+                              val miniJs = """
+                                  (function(){
+                                    if(!document.getElementById('tdm-pip-css')){
+                                      var s=document.createElement('style'); s.id='tdm-pip-css';
+                                      s.textContent='ytm-mobile-topbar-renderer,ytm-watch-metadata,ytm-item-section-renderer,ytm-pivot-bar-renderer,ytm-mealbar-promo-renderer{display:none!important;}html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;}#player-container-id,.player-container{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;}video{width:100vw!important;height:100vh!important;object-fit:contain!important;}';
+                                      (document.head||document.documentElement).appendChild(s);
+                                    }
+                                    function tryPlay(){ var v=document.querySelector('video'); if(v){ v.setAttribute('playsinline',''); if(v.paused) try{v.play();}catch(_){} } }
+                                    tryPlay(); setTimeout(tryPlay, 700); setTimeout(tryPlay, 1800);
+                                  })();
+                              """.trimIndent()
+                              view?.evaluateJavascript(miniJs, null)
+                          }
+                      }
+                  }
+
+                  box.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 30)))
+                  box.addView(wv)
+                  root.addView(box, lp)
+                  pipContainer = box
+                  pipWebView = wv
+                  wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
+                  Toast.makeText(activity, "تم تشغيل الفيديو الثاني", Toast.LENGTH_SHORT).show()
+              }
+
+              fun closePip() {
+                  runCatching { pipWebView?.stopLoading(); pipWebView?.loadUrl("about:blank"); pipWebView?.destroy() }
+                  runCatching { val c = pipContainer; if (c != null) (c.parent as? ViewGroup)?.removeView(c) }
+                  pipWebView = null; pipContainer = null
+              }
+
+              private fun dp(activity: Activity, value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
+          }
+          KTEOF
 
           python3 - "$TARGET_DIR" << 'PYEOF'
           import os, re, sys
@@ -69,51 +516,49 @@ jobs:
                       elif c == '{': depth += 1
                       elif c == '}':
                           depth -= 1
-                          if depth == 0:
-                              return i
+                          if depth == 0: return i
                   i += 1
               return -1
 
           def wrap_fun_try_catch(txt, fun_name):
               m = re.search(r'(fun\s+' + re.escape(fun_name) + r'\s*\([^)]*\)\s*(?::\s*Unit\s*)?\{)', txt)
-              if not m:
-                  return txt
+              if not m: return txt
               start = m.end() - 1
               end = find_brace(txt, start)
-              if end == -1:
-                  return txt
+              if end == -1: return txt
               body = txt[start+1:end]
-              if "catch (_: Throwable)" in body:
-                  return txt
+              if "catch (_: Throwable)" in body: return txt
               return txt[:start+1] + "\n        try {" + body + "\n        } catch (_: Throwable) {}\n    " + txt[end:]
 
           def neutralize_scroll_hide(txt):
-              pos = 0
-              keys = ("GONE", "VISIBLE", "visibility", "translationY", "animate()", "Bar", "bar", "Chrome", "chrome", "Header", "header", "hide", "Hide", "pill", "Pill")
-              while True:
-                  m = re.search(r'setOnScrollChangeListener\s*\{', txt[pos:])
-                  if not m:
-                      break
-                  open_b = pos + m.end() - 1
-                  close_b = find_brace(txt, open_b)
-                  if close_b == -1:
-                      break
-                  body = txt[open_b+1:close_b]
-                  if any(k in body for k in keys):
-                      rep = " _, _, _, _, _ -> "
-                      txt = txt[:open_b+1] + rep + txt[close_b:]
-                      pos = open_b + 1 + len(rep) + 1
-                  else:
-                      pos = close_b + 1
+              keys = ("GONE", "VISIBLE", "visibility", "translationY", "animate()", "Bar", "bar", "Chrome", "chrome", "Header", "header", "hide", "Hide", "pill", "Pill", "omnibox", "Omnibox")
+              for pat in (
+                  r'setOnScrollChangeListener\s*(?:\(\s*(?:(?:android\.view\.)?View\.OnScrollChangeListener\s*)?)?\{',
+                  r'override\s+fun\s+onScrollChanged\s*\([^)]*\)\s*\{'
+              ):
+                  pos = 0
+                  while True:
+                      m = re.search(pat, txt[pos:])
+                      if not m: break
+                      open_b = pos + m.end() - 1
+                      close_b = find_brace(txt, open_b)
+                      if close_b == -1: break
+                      body = txt[open_b+1:close_b]
+                      if any(k in body for k in keys):
+                          if "onScrollChanged" in pat:
+                              sup = re.search(r'super\.onScrollChanged\s*\([^)]*\)', body)
+                              rep = f"\n        {sup.group(0)}\n    " if sup else " "
+                          else:
+                              rep = " _, _, _, _, _ -> "
+                          txt = txt[:open_b+1] + rep + txt[close_b:]
+                          pos = open_b + 1 + len(rep) + 1
+                      else:
+                          pos = close_b + 1
               return txt
 
           def inject_ad_block_override_url(txt):
-              if "inkvm.com" in txt:
-                  return txt
-              pat = re.compile(
-                  r'override\s+fun\s+shouldOverrideUrlLoading\s*\(\s*\w+\s*:\s*[^,]+,\s*(\w+)\s*:\s*(?:android\.webkit\.)?(WebResourceRequest|String)\??\s*\)\s*:\s*Boolean\s*\{',
-                  re.M
-              )
+              if "inkvm.com" in txt: return txt
+              pat = re.compile(r'override\s+fun\s+shouldOverrideUrlLoading\s*\(\s*\w+\s*:\s*[^,]+,\s*(\w+)\s*:\s*(?:android\.webkit\.)?(WebResourceRequest|String)\??\s*\)\s*:\s*Boolean\s*\{', re.M)
               ad_kt = ", ".join(f'"{d}"' for d in AD_DOMAINS)
               out, last = [], 0
               for m in pat.finditer(txt):
@@ -125,20 +570,83 @@ jobs:
               out.append(txt[last:])
               return "".join(out)
 
+          def patch_webview_client_block(txt):
+              pos = 0
+              while True:
+                  m = re.search(r'object\s*:\s*(?:android\.webkit\.)?WebViewClient\s*\(\s*\)\s*\{', txt[pos:])
+                  if not m: break
+                  open_b = pos + m.end() - 1
+                  close_b = find_brace(txt, open_b)
+                  if close_b == -1: break
+                  block = txt[open_b:close_b+1]
+                  orig_block = block
+                  if "onRenderProcessGone" not in block:
+                      block = "{\n            override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { return true }" + block[1:]
+                  if "TurboPatchHelper.onPageFinished" not in block:
+                      mpf = re.search(r'override\s+fun\s+onPageFinished\s*\(\s*(\w+)\s*:\s*[^,]+,\s*(\w+)\s*:\s*[^)]+\)\s*\{', block)
+                      if mpf:
+                          block = block[:mpf.end()] + f"\n                com.turbodm.browser.TurboPatchHelper.onPageFinished({mpf.group(1)}, {mpf.group(2)})" + block[mpf.end():]
+                      else:
+                          block = "{\n            override fun onPageFinished(view: android.webkit.WebView?, url: String?) { super.onPageFinished(view, url); com.turbodm.browser.TurboPatchHelper.onPageFinished(view, url) }" + block[1:]
+                  if block != orig_block:
+                      txt = txt[:open_b] + block + txt[close_b+1:]
+                      pos = open_b + len(block)
+                  else:
+                      pos = close_b + 1
+              return txt
+
+          def patch_webchrome_client_block(txt):
+              pos = 0
+              while True:
+                  m = re.search(r'object\s*:\s*(?:android\.webkit\.)?WebChromeClient\s*\(\s*\)\s*\{', txt[pos:])
+                  if not m: break
+                  open_b = pos + m.end() - 1
+                  close_b = find_brace(txt, open_b)
+                  if close_b == -1: break
+                  block = txt[open_b:close_b+1]
+                  orig_block = block
+                  if "getDefaultVideoPoster" not in block:
+                      block = "{\n            override fun getDefaultVideoPoster(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)" + block[1:]
+                  if "TurboPatchHelper.onConsoleMessage" not in block:
+                      mcm = re.search(r'override\s+fun\s+onConsoleMessage\s*\(\s*(\w+)\s*:\s*(?:android\.webkit\.)?ConsoleMessage\??\s*\)\s*:\s*Boolean\s*\{', block)
+                      if mcm:
+                          block = block[:mcm.end()] + f"\n                if (com.turbodm.browser.TurboPatchHelper.onConsoleMessage({mcm.group(1)})) return true" + block[mcm.end():]
+                      else:
+                          block = "{\n            override fun onConsoleMessage(cm: android.webkit.ConsoleMessage?): Boolean { if (com.turbodm.browser.TurboPatchHelper.onConsoleMessage(cm)) return true; return super.onConsoleMessage(cm) }" + block[1:]
+                  if "TurboPatchHelper.isVideoFullscreen = true" not in block:
+                      msv = re.search(r'override\s+fun\s+onShowCustomView\s*\([^)]*\)\s*\{', block)
+                      if msv: block = block[:msv.end()] + "\n                com.turbodm.browser.TurboPatchHelper.isVideoFullscreen = true" + block[msv.end():]
+                  if "TurboPatchHelper.isVideoFullscreen = false" not in block:
+                      mhv = re.search(r'override\s+fun\s+onHideCustomView\s*\([^)]*\)\s*\{', block)
+                      if mhv: block = block[:mhv.end()] + "\n                com.turbodm.browser.TurboPatchHelper.isVideoFullscreen = false" + block[mhv.end():]
+                  if block != orig_block:
+                      txt = txt[:open_b] + block + txt[close_b+1:]
+                      pos = open_b + len(block)
+                  else:
+                      pos = close_b + 1
+              return txt
+
+          speed_dial_ids, home_btn_ids = [], []
           if os.path.isdir(res_dir):
               for fn in os.listdir(res_dir):
                   if fn.endswith(".xml"):
                       p = os.path.join(res_dir, fn)
                       x = open(p, "r", encoding="utf-8").read()
                       nx = re.sub(r'\s+app:layout_scrollFlags="[^"]*"', '', x)
-                      if nx != x:
-                          open(p, "w", encoding="utf-8").write(nx)
-                          print("Patched layout:", p)
+                      if nx != x: open(p, "w", encoding="utf-8").write(nx)
+                      if fn == "activity_main.xml":
+                          all_ids = re.findall(r'@\+id/([A-Za-z0-9_]+)', nx)
+                          for i_id in all_ids:
+                              low = i_id.lower()
+                              if any(k in low for k in ("speeddial", "speed_dial", "homelayout", "home_layout", "homecontainer", "home_container", "homeview", "home_view", "homegrid", "home_grid", "homescreen", "home_screen", "startpage", "start_page", "dial", "shortcut")):
+                                  speed_dial_ids.append(i_id)
+                              if ("home" in low) and any(k in low for k in ("btn", "button", "iv", "img", "icon", "nav", "action")):
+                                  home_btn_ids.append(i_id)
+                          print("Discovered activity_main IDs:", all_ids)
 
           for dp, _, files in os.walk(src_dir):
               for fn in files:
-                  if not fn.endswith(".kt"):
-                      continue
+                  if not fn.endswith(".kt") or fn == "TurboPatchHelper.kt": continue
                   path = os.path.join(dp, fn)
                   txt = open(path, "r", encoding="utf-8").read()
                   orig = txt
@@ -151,23 +659,12 @@ jobs:
                   txt = re.sub(r'javaScriptCanOpenWindowsAutomatically\s*=\s*true', 'javaScriptCanOpenWindowsAutomatically = false', txt)
                   txt = inject_ad_block_override_url(txt)
                   txt = neutralize_scroll_hide(txt)
+                  txt = patch_webview_client_block(txt)
+                  txt = patch_webchrome_client_block(txt)
 
-                  txt = re.sub(
-                      r'mutableListOf\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*\(\s*\)',
-                      r'java.util.concurrent.CopyOnWriteArrayList<\1>()',
-                      txt
-                  )
-                  txt = re.sub(
-                      r'(:\s*MutableList\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*=\s*)mutableListOf\s*\(\s*\)',
-                      r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()',
-                      txt
-                  )
-                  txt = re.sub(
-                      r'((?:media|sniff|video|stream|detected)[A-Za-z0-9_]*\s*:\s*MutableList\s*<\s*([^>]+)\s*>\s*=\s*)mutableListOf\s*\(\s*\)',
-                      r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()',
-                      txt,
-                      flags=re.I
-                  )
+                  txt = re.sub(r'mutableListOf\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*\(\s*\)', r'java.util.concurrent.CopyOnWriteArrayList<\1>()', txt)
+                  txt = re.sub(r'(:\s*MutableList\s*<\s*([A-Za-z0-9_]*(?:Media|Sniff|Video|Stream|Detected)[A-Za-z0-9_]*)\s*>\s*=\s*)mutableListOf\s*\(\s*\)', r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()', txt)
+                  txt = re.sub(r'((?:media|sniff|video|stream|detected)[A-Za-z0-9_]*\s*:\s*MutableList\s*<\s*([^>]+)\s*>\s*=\s*)mutableListOf\s*\(\s*\)', r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()', txt, flags=re.I)
 
                   if "fun updateFloatingMediaButtons" in txt:
                       txt = wrap_fun_try_catch(txt, "updateFloatingMediaButtons")
@@ -179,14 +676,8 @@ jobs:
                               f"{ind}{pref}setDistanceToTriggerSync(400)\n"
                               f"{ind}{pref}setOnChildScrollUpCallback {{ parent, _ ->\n"
                               f"{ind}    fun canWvScrollUp(v: android.view.View): Boolean {{\n"
-                              f"{ind}        if (v is android.webkit.WebView && v.visibility == android.view.View.VISIBLE) {{\n"
-                              f"{ind}            if (v.scrollY > 2 || v.canScrollVertically(-1)) return true\n"
-                              f"{ind}        }}\n"
-                              f"{ind}        if (v is android.view.ViewGroup) {{\n"
-                              f"{ind}            for (i in 0 until v.childCount) {{\n"
-                              f"{ind}                if (canWvScrollUp(v.getChildAt(i))) return true\n"
-                              f"{ind}            }}\n"
-                              f"{ind}        }}\n"
+                              f"{ind}        if (v is android.webkit.WebView && v.visibility == android.view.View.VISIBLE && (v.scrollY > 2 || v.canScrollVertically(-1))) return true\n"
+                              f"{ind}        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) if (canWvScrollUp(v.getChildAt(i))) return true\n"
                               f"{ind}        return false\n"
                               f"{ind}    }}\n"
                               f"{ind}    canWvScrollUp(parent)\n"
@@ -195,74 +686,13 @@ jobs:
                           return patch + m.group(0)
                       txt = re.sub(r'^([ \t]*)((?:[\w?.]+\.)?)setOnRefreshListener\s*(?:\{|\()', repl_swipe, txt, flags=re.M)
 
-                  if "WebViewClient()" in txt and "onRenderProcessGone" not in txt:
-                      txt = re.sub(
-                          r'(object\s*:\s*(?:android\.webkit\.)?WebViewClient\s*\(\s*\)\s*\{)',
-                          r'\1\n            override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean { return true }',
-                          txt
-                      )
-
-                  if "WebChromeClient()" in txt and "getDefaultVideoPoster" not in txt:
-                      txt = re.sub(
-                          r'(object\s*:\s*(?:android\.webkit\.)?WebChromeClient\s*\(\s*\)\s*\{)',
-                          r'\1\n            override fun getDefaultVideoPoster(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)',
-                          txt
-                      )
-
-                  if fn == "MainActivity.kt" and "turbodm_back_guard" not in txt:
-                      hooks = (
-                          "\n        run {\n"
-                          "            val cf = java.io.File(getExternalFilesDir(null) ?: filesDir, \"turbodm_crash.txt\")\n"
-                          "            if (cf.exists()) {\n"
-                          "                val msg = runCatching { cf.readText().take(1500) }.getOrDefault(\"\")\n"
-                          "                cf.delete()\n"
-                          "                if (msg.isNotBlank()) {\n"
-                          "                    android.app.AlertDialog.Builder(this@MainActivity)\n"
-                          "                        .setTitle(\"تقرير آخر عطل\")\n"
-                          "                        .setMessage(msg)\n"
-                          "                        .setPositiveButton(\"حسناً\", null)\n"
-                          "                        .show()\n"
-                          "                }\n"
-                          "            }\n"
-                          "            val prev = Thread.getDefaultUncaughtExceptionHandler()\n"
-                          "            Thread.setDefaultUncaughtExceptionHandler { t, e ->\n"
-                          "                runCatching { cf.writeText(android.util.Log.getStackTraceString(e)) }\n"
-                          "                prev?.uncaughtException(t, e)\n"
-                          "            }\n"
-                          "            var lastBackMs = 0L\n"
-                          "            window.decorView.post {\n"
-                          "                onBackPressedDispatcher.addCallback(this@MainActivity, object : androidx.activity.OnBackPressedCallback(true) {\n"
-                          "                    private fun findBackableWv(v: android.view.View, visOnly: Boolean): android.webkit.WebView? {\n"
-                          "                        if (v is android.webkit.WebView) {\n"
-                          "                            if ((!visOnly || v.visibility == android.view.View.VISIBLE) && v.canGoBack()) return v\n"
-                          "                        }\n"
-                          "                        if (v is android.view.ViewGroup) {\n"
-                          "                            for (i in v.childCount - 1 downTo 0) {\n"
-                          "                                val hit = findBackableWv(v.getChildAt(i), visOnly)\n"
-                          "                                if (hit != null) return hit\n"
-                          "                            }\n"
-                          "                        }\n"
-                          "                        return null\n"
-                          "                    }\n"
-                          "                    override fun handleOnBackPressed() {\n"
-                          "                        val wv = findBackableWv(window.decorView, true) ?: findBackableWv(window.decorView, false)\n"
-                          "                        if (wv != null) {\n"
-                          "                            wv.goBack()\n"
-                          "                            return\n"
-                          "                        }\n"
-                          "                        val now = System.currentTimeMillis()\n"
-                          "                        if (now - lastBackMs < 2000L) {\n"
-                          "                            finish()\n"
-                          "                        } else {\n"
-                          "                            lastBackMs = now\n"
-                          "                            android.widget.Toast.makeText(this@MainActivity, \"اضغط رجوع مرة أخرى للخروج\", android.widget.Toast.LENGTH_SHORT).show()\n"
-                          "                        }\n"
-                          "                    }\n"
-                          "                })\n"
-                          "            }\n"
-                          "        }\n"
-                      )
-                      txt = re.sub(r'(super\.onCreate\([^\)]*\))', r'\1' + hooks, txt, count=1)
+                  if fn == "MainActivity.kt" and "TurboPatchHelper.installCoreHooks" not in txt:
+                      hm = re.search(r'\bfun\s+(showSpeedDial|openSpeedDial|loadSpeedDial|showHome|goHome|openHome|navigateHome|navigateToHome|loadHome|showStartPage|showHomePage|showHomeScreen|showDashboard)\s*\(\s*\)', txt)
+                      go_home_expr = f"{{ {hm.group(1)}(); true }}" if hm else "null"
+                      sd_list = ", ".join(f'"{x}"' for x in speed_dial_ids)
+                      hb_list = ", ".join(f'"{x}"' for x in home_btn_ids)
+                      hook_call = f"\n        com.turbodm.browser.TurboPatchHelper.installCoreHooks(this, listOf({sd_list}), listOf({hb_list}), {go_home_expr})\n"
+                      txt = re.sub(r'(super\.onCreate\([^\)]*\))', r'\1' + hook_call, txt, count=1)
 
                   if txt != orig:
                       open(path, "w", encoding="utf-8").write(txt)
