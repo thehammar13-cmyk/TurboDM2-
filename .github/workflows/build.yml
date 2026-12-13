@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare project, Pro Download Manager, YouTube Fix, Dual-Player & Smooth Scroll
+      - name: Prepare project, Anti-CAPTCHA Stealth, Pro Download Manager, YouTube Fix & Smooth Scroll
         run: |
           if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
             TARGET_DIR="."
@@ -179,7 +179,7 @@ jobs:
                   val task = ProTask(
                       fileName = fileName,
                       url = url,
-                      userAgent = userAgent.ifBlank { "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36" },
+                      userAgent = userAgent.ifBlank { TurboPatchHelper.CHROME_MOBILE_UA },
                       mimeType = mimeType,
                       ytVideoId = ytVideoId,
                       ytQuality = ytQuality,
@@ -874,7 +874,7 @@ jobs:
                       val rawName = nameEt.text?.toString()?.trim().orEmpty().ifBlank {
                           Uri.parse(u).lastPathSegment?.takeIf { it.isNotBlank() } ?: "download_${System.currentTimeMillis() % 10000}.mp4"
                       }
-                      enqueue(activity, rawName, u, "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                      enqueue(activity, rawName, u, TurboPatchHelper.CHROME_MOBILE_UA)
                       dlg.dismiss()
                   })
                   row.addView(makeFlexBtn(activity, "إلغاء", "#374151") { dlg.dismiss() })
@@ -958,6 +958,7 @@ jobs:
           import android.webkit.CookieManager
           import android.webkit.RenderProcessGoneDetail
           import android.webkit.WebChromeClient
+          import android.webkit.WebSettings
           import android.webkit.WebView
           import android.webkit.WebViewClient
           import android.widget.CheckBox
@@ -983,6 +984,8 @@ jobs:
           import java.lang.ref.WeakReference
           import java.net.HttpURLConnection
           import java.net.URL
+          import java.net.URLDecoder
+          import java.net.URLEncoder
           import java.util.Collections
           import java.util.Locale
           import java.util.WeakHashMap
@@ -991,6 +994,8 @@ jobs:
           import java.util.concurrent.atomic.AtomicInteger
 
           object TurboPatchHelper {
+              const val CHROME_MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
               @Volatile var isVideoFullscreen: Boolean = false
               private var activityRef: WeakReference<ComponentActivity>? = null
               private var folderPickerLauncher: ActivityResultLauncher<Uri?>? = null
@@ -1030,6 +1035,53 @@ jobs:
               private const val KEY_SAVE_TREE_URI = "save_tree_uri"
               private const val KEY_SAVE_TREE_LABEL = "save_tree_label"
 
+              fun isVerificationResource(rawUrl: String?): Boolean {
+                  if (rawUrl.isNullOrBlank()) return false
+                  val u = rawUrl.lowercase()
+                  return u.contains("recaptcha") ||
+                      u.contains("challenges.cloudflare.com") ||
+                      u.contains("cdn-cgi/challenge-platform") ||
+                      u.contains("cdn-cgi/turnstile") ||
+                      u.contains("hcaptcha.com") ||
+                      u.contains("gstatic.com/recaptcha") ||
+                      u.contains("google.com/recaptcha") ||
+                      u.contains("arkoselabs.com") ||
+                      u.contains("funcaptcha.com") ||
+                      u.contains("captcha")
+              }
+
+              fun handleGoogleSorryBypass(view: WebView?, url: String?): Boolean {
+                  if (view == null || url.isNullOrBlank()) return false
+                  val u = url.lowercase()
+                  if (!u.contains("/sorry")) return false
+                  if (!u.contains("google.")) return false
+                  val query = extractQueryFromGoogleSorry(url)
+                  val target = if (!query.isNullOrBlank()) {
+                      "https://duckduckgo.com/?q=${URLEncoder.encode(query, "UTF-8")}&kp=-2&kl=xa-ar"
+                  } else {
+                      "https://duckduckgo.com/?kp=-2"
+                  }
+                  view.post {
+                      view.stopLoading()
+                      view.loadUrl(target)
+                      activityRef?.get()?.let {
+                          Toast.makeText(it, "⚡ تم تجاوز تحقق Google تلقائياً", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+                  return true
+              }
+
+              private fun extractQueryFromGoogleSorry(sorryUrl: String): String? {
+                  return runCatching {
+                      val cont = Uri.parse(sorryUrl).getQueryParameter("continue") ?: return@runCatching null
+                      Uri.parse(cont).getQueryParameter("q")?.takeIf { it.isNotBlank() }
+                          ?: runCatching {
+                              val dec = URLDecoder.decode(cont, "UTF-8")
+                              Uri.parse(dec).getQueryParameter("q")?.takeIf { it.isNotBlank() }
+                          }.getOrNull()
+                  }.getOrNull()
+              }
+
               fun launchFolderPicker(callback: (String, String) -> Unit) {
                   val launcher = folderPickerLauncher
                   if (launcher != null) { pendingFolderCallback = callback; runCatching { launcher.launch(null) } }
@@ -1055,7 +1107,7 @@ jobs:
                   if (u.contains("i.ytimg.com") || u.contains("yt3.ggpht.com") || u.contains("yt3.googleusercontent.com") ||
                       u.contains("lh3.googleusercontent.com") || u.contains("gstatic.com") || u.contains("doubleclick.net") ||
                       u.contains("googlesyndication.com") || u.contains("google-analytics.com") || u.contains("inkvm.com") ||
-                      u.contains("/vi_webp/") || u.contains("storyboard")
+                      u.contains("/vi_webp/") || u.contains("storyboard") || isVerificationResource(u)
                   ) return true
                   val clean = u.substringBefore('?').substringBefore('#')
                   if (clean.endsWith(".jpg") || clean.endsWith(".jpeg") || clean.endsWith(".png") || clean.endsWith(".webp") ||
@@ -1084,7 +1136,15 @@ jobs:
               }
 
               fun configureSmoothWebView(view: WebView?) {
-                  if (view == null || view === pipWebView || !configuredWebViews.add(view)) return
+                  if (view == null || view === pipWebView) return
+                  runCatching {
+                      val s = view.settings
+                      val curUa = s.userAgentString.orEmpty()
+                      if (curUa.contains("; wv)") || curUa.contains("Version/")) {
+                          s.userAgentString = CHROME_MOBILE_UA
+                      }
+                  }
+                  if (!configuredWebViews.add(view)) return
                   runCatching {
                       view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                       view.overScrollMode = View.OVER_SCROLL_ALWAYS
@@ -1092,8 +1152,43 @@ jobs:
                       view.isScrollbarFadingEnabled = true
                       view.scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
                       view.isNestedScrollingEnabled = true
-                      view.settings.mediaPlaybackRequiresUserGesture = false
+                      val s = view.settings
+                      s.userAgentString = CHROME_MOBILE_UA
+                      s.mediaPlaybackRequiresUserGesture = false
+                      s.domStorageEnabled = true
+                      s.databaseEnabled = true
+                      s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                      val cm = CookieManager.getInstance()
+                      cm.setAcceptCookie(true)
+                      cm.setAcceptThirdPartyCookies(view, true)
                   }
+              }
+
+              private fun injectChromeStealthJs(view: WebView?) {
+                  if (view == null || view === pipWebView) return
+                  val stealthJs = """
+                      (function(){
+                        if(window.__tdmStealthApplied) return;
+                        window.__tdmStealthApplied=true;
+                        try{
+                          Object.defineProperty(navigator,'webdriver',{get:function(){return undefined;},configurable:true});
+                          if(!window.chrome){
+                            window.chrome={
+                              app:{isInstalled:false},
+                              runtime:{},
+                              csi:function(){return {};},
+                              loadTimes:function(){return {};}
+                            };
+                          }
+                          if(!navigator.languages || !navigator.languages.length){
+                            Object.defineProperty(navigator,'languages',{get:function(){return ['ar','en-US','en'];}});
+                          }
+                          Object.defineProperty(navigator,'platform',{get:function(){return 'Linux armv8l';},configurable:true});
+                          Object.defineProperty(navigator,'maxTouchPoints',{get:function(){return 5;},configurable:true});
+                        }catch(_){}
+                      })();
+                  """.trimIndent()
+                  view.evaluateJavascript(stealthJs, null)
               }
 
               fun shouldBlockSwipeRefresh(parent: View): Boolean {
@@ -1113,8 +1208,20 @@ jobs:
 
               fun onUrlChanged(view: WebView?, url: String?) {
                   if (view == null || view === pipWebView || url.isNullOrBlank()) return
+                  configureSmoothWebView(view)
                   lastPageUrl = url
                   if (url != lastSniffPageKey) { lastSniffPageKey = url; ytSniffCount.set(0) }
+                  handleGoogleSorryBypass(view, url)
+              }
+
+              fun onPageStarted(view: WebView?, url: String?) {
+                  if (view == null || view === pipWebView) return
+                  configureSmoothWebView(view)
+                  if (!url.isNullOrBlank()) {
+                      lastPageUrl = url
+                      if (handleGoogleSorryBypass(view, url)) return
+                  }
+                  injectChromeStealthJs(view)
               }
 
               fun installCoreHooks(
@@ -1124,6 +1231,7 @@ jobs:
                   goHomeFn: (() -> Boolean)?
               ) {
                   activityRef = WeakReference(activity)
+                  runCatching { CookieManager.getInstance().setAcceptCookie(true) }
                   TurboProDownloadManager.init(activity) { count ->
                       topManagerPillBtn?.text = if (count > 0) "📥 التحميلات ($count)" else "📥 التحميلات"
                   }
@@ -1157,6 +1265,7 @@ jobs:
                   activity.window.decorView.postDelayed({
                       installTopBarManagerPill(activity)
                       installZeroFlickerTopBarLock(activity, speedDialIdNames)
+                      configureAllWebViews(activity.window.decorView)
                   }, 320L)
 
                   var lastBackMs = 0L
@@ -1176,6 +1285,11 @@ jobs:
                           }
                       })
                   }
+              }
+
+              private fun configureAllWebViews(v: View) {
+                  if (v is WebView && v !== pipWebView) configureSmoothWebView(v)
+                  if (v is ViewGroup) for (i in 0 until v.childCount) configureAllWebViews(v.getChildAt(i))
               }
 
               private fun installTopBarManagerPill(activity: Activity) {
@@ -1699,7 +1813,7 @@ jobs:
                   ioExecutor.execute {
                       val bmp = runCatching {
                           val conn = (URL(thumbUrl).openConnection() as HttpURLConnection).apply {
-                              connectTimeout = 2500; readTimeout = 2500; setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                              connectTimeout = 2500; readTimeout = 2500; setRequestProperty("User-Agent", CHROME_MOBILE_UA)
                           }
                           conn.inputStream.use { stream ->
                               val raw = BitmapFactory.decodeStream(stream) ?: return@runCatching null
@@ -1745,16 +1859,15 @@ jobs:
                       }.getOrNull()
                       if (res != null && (res.streams.isNotEmpty() || res.isLive)) { resolvedCache[videoId] = res; return res }
                   }
-                  val mwebUa = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
                   val watchRes = runCatching {
                       val conn = (URL("https://m.youtube.com/watch?v=$videoId").openConnection() as HttpURLConnection).apply {
-                          connectTimeout = 3500; readTimeout = 3500; setRequestProperty("User-Agent", mwebUa)
+                          connectTimeout = 3500; readTimeout = 3500; setRequestProperty("User-Agent", CHROME_MOBILE_UA)
                           runCatching { CookieManager.getInstance().getCookie("https://m.youtube.com") }.getOrNull()?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
                       }
                       if (conn.responseCode in 200..299) {
                           val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                           val marker = "ytInitialPlayerResponse = "; val idx = html.indexOf(marker)
-                          if (idx != -1) extractJsonObj(html, idx + marker.length)?.let { parsePlayerJson(videoId, fallbackTitle, mwebUa, JSONObject(it)) } else null
+                          if (idx != -1) extractJsonObj(html, idx + marker.length)?.let { parsePlayerJson(videoId, fallbackTitle, CHROME_MOBILE_UA, JSONObject(it)) } else null
                       } else null
                   }.getOrNull()
                   if (watchRes != null && (watchRes.streams.isNotEmpty() || watchRes.isLive)) { resolvedCache[videoId] = watchRes; return watchRes }
@@ -1936,6 +2049,7 @@ jobs:
                   val wv = WebView(activity).apply {
                       layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                       setBackgroundColor(Color.BLACK); setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                      settings.userAgentString = CHROME_MOBILE_UA
                       settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.mediaPlaybackRequiresUserGesture = false
                       webChromeClient = object : WebChromeClient() { override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
                       webViewClient = object : WebViewClient() { override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean { closePip(); return true } }
@@ -1954,12 +2068,40 @@ jobs:
               fun onPageFinished(view: WebView?, url: String?) {
                   if (view == null || view === pipWebView) return
                   configureSmoothWebView(view)
+                  injectChromeStealthJs(view)
+                  runCatching { CookieManager.getInstance().flush() }
                   val u = url.orEmpty()
+                  if (handleGoogleSorryBypass(view, u)) return
                   onUrlChanged(view, u)
                   val ul = u.lowercase()
                   runCatching { if (ul.startsWith("http")) view.visibility = View.VISIBLE }
 
-                  if (ul.contains("sirtv") || ul.contains("tv-sir") || ul.contains("sitv.") || ul.contains("kooora")) {
+                  if (ul.contains("kooora.com")) {
+                      val kJs = """
+                          (function(){
+                            if(!document.getElementById('tdm-clean-kooora')){
+                              var st=document.createElement('style'); st.id='tdm-clean-kooora';
+                              st.textContent='[id*="google_ads"],[id*="div-gpt-ad"],[class*="ad-container"],[class*="ad_slot"],[class*="cmp-"],#onetrust-banner-sdk,.fc-consent-root,.qc-cmp2-container{display:none!important;}';
+                              (document.head||document.documentElement).appendChild(st);
+                            }
+                            function hideEmptyAds(){
+                              var els=document.querySelectorAll('div,section,aside');
+                              for(var i=0;i<els.length;i++){
+                                var e=els[i];
+                                if(e.querySelector('a,video,iframe,table')) continue;
+                                var t=(e.innerText||'').trim();
+                                if(t==='إعلان' || t==='Advertisement' || t==='اعلان'){
+                                  e.style.setProperty('display','none','important');
+                                }
+                              }
+                            }
+                            hideEmptyAds(); setTimeout(hideEmptyAds, 1000);
+                          })();
+                      """.trimIndent()
+                      view.evaluateJavascript(kJs, null)
+                  }
+
+                  if (ul.contains("sirtv") || ul.contains("tv-sir") || ul.contains("sitv.")) {
                       val js = """
                           (function(){
                             if(!document.getElementById('tdm-eye-sir')){
@@ -2248,16 +2390,34 @@ jobs:
                       pos = close_b + 1
               return txt
 
-          def inject_ad_block_override_url(txt):
-              if "inkvm.com" in txt: return txt
-              pat = re.compile(r'override\s+fun\s+shouldOverrideUrlLoading\s*\(\s*\w+\s*:\s*[^,]+,\s*(\w+)\s*:\s*(?:android\.webkit\.)?(WebResourceRequest|String)\??\s*\)\s*:\s*Boolean\s*\{', re.M)
+          def inject_ad_block_and_sorry_bypass(txt):
+              if "handleGoogleSorryBypass" in txt: return txt
+              pat = re.compile(r'override\s+fun\s+shouldOverrideUrlLoading\s*\(\s*(\w+)\s*:\s*[^,]+,\s*(\w+)\s*:\s*(?:android\.webkit\.)?(WebResourceRequest|String)\??\s*\)\s*:\s*Boolean\s*\{', re.M)
               ad_kt = ", ".join(f'"{d}"' for d in AD_DOMAINS)
               out, last = [], 0
               for m in pat.finditer(txt):
                   out.append(txt[last:m.end()])
+                  vname, pname, ptype = m.group(1), m.group(2), m.group(3)
+                  raw_expr = f'{pname}?.url?.toString().orEmpty()' if ptype == 'WebResourceRequest' else f'{pname}.orEmpty()'
+                  out.append(
+                      f"\n                val _rawU = {raw_expr}\n"
+                      f"                val _u = _rawU.lowercase()\n"
+                      f"                if (listOf({ad_kt}).any {{ _u.contains(it) }}) return true\n"
+                      f"                if (com.turbodm.browser.TurboPatchHelper.handleGoogleSorryBypass({vname}, _rawU)) return true\n"
+                  )
+                  last = m.end()
+              out.append(txt[last:])
+              return "".join(out)
+
+          def whitelist_verification_in_intercept(txt):
+              if "isVerificationResource" in txt: return txt
+              pat = re.compile(r'override\s+fun\s+shouldInterceptRequest\s*\(\s*\w+\s*:\s*[^,]+,\s*(\w+)\s*:\s*(?:android\.webkit\.)?(WebResourceRequest|String)\??\s*\)\s*:\s*(?:android\.webkit\.)?WebResourceResponse\?\s*\{', re.M)
+              out, last = [], 0
+              for m in pat.finditer(txt):
+                  out.append(txt[last:m.end()])
                   pname, ptype = m.group(1), m.group(2)
-                  expr = f'{pname}?.url?.toString().orEmpty().lowercase()' if ptype == 'WebResourceRequest' else f'{pname}.orEmpty().lowercase()'
-                  out.append(f"\n                val _u = {expr}\n                if (listOf({ad_kt}).any {{ _u.contains(it) }}) return true\n")
+                  expr = f'{pname}?.url?.toString()' if ptype == 'WebResourceRequest' else pname
+                  out.append(f"\n                if (com.turbodm.browser.TurboPatchHelper.isVerificationResource({expr})) return null\n")
                   last = m.end()
               out.append(txt[last:])
               return "".join(out)
@@ -2280,6 +2440,12 @@ jobs:
                           block = block[:mdv.end()] + f"\n                com.turbodm.browser.TurboPatchHelper.onUrlChanged({mdv.group(1)}, {mdv.group(2)})" + block[mdv.end():]
                       else:
                           block = "{\n            override fun doUpdateVisitedHistory(view: android.webkit.WebView?, url: String?, isReload: Boolean) { super.doUpdateVisitedHistory(view, url, isReload); com.turbodm.browser.TurboPatchHelper.onUrlChanged(view, url) }" + block[1:]
+                  if "TurboPatchHelper.onPageStarted" not in block:
+                      mps = re.search(r'override\s+fun\s+onPageStarted\s*\(\s*(\w+)\s*:\s*[^,]+,\s*(\w+)\s*:\s*[^,]+,\s*\w+\s*:\s*[^)]+\)\s*\{', block)
+                      if mps:
+                          block = block[:mps.end()] + f"\n                com.turbodm.browser.TurboPatchHelper.onPageStarted({mps.group(1)}, {mps.group(2)})" + block[mps.end():]
+                      else:
+                          block = "{\n            override fun onPageStarted(view: android.webkit.WebView?, url: String?, favicon: android.graphics.Bitmap?) { super.onPageStarted(view, url, favicon); com.turbodm.browser.TurboPatchHelper.onPageStarted(view, url) }" + block[1:]
                   if "TurboPatchHelper.onPageFinished" not in block:
                       mpf = re.search(r'override\s+fun\s+onPageFinished\s*\(\s*(\w+)\s*:\s*[^,]+,\s*(\w+)\s*:\s*[^)]+\)\s*\{', block)
                       if mpf:
@@ -2358,7 +2524,8 @@ jobs:
 
                   txt = re.sub(r'setSupportMultipleWindows\s*\(\s*true\s*\)', 'setSupportMultipleWindows(false)', txt)
                   txt = re.sub(r'javaScriptCanOpenWindowsAutomatically\s*=\s*true', 'javaScriptCanOpenWindowsAutomatically = false', txt)
-                  txt = inject_ad_block_override_url(txt)
+                  txt = inject_ad_block_and_sorry_bypass(txt)
+                  txt = whitelist_verification_in_intercept(txt)
                   txt = neutralize_scroll_hide(txt)
                   txt = patch_webview_client_block(txt)
                   txt = patch_webchrome_client_block(txt)
