@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare project, Batch Dialog Upgrade, Back-to-Home, Eye-Comfort & YouTube Dual-Player
+      - name: Prepare project, Smooth Chrome/YouTube Scroll, Clean Sniffer, Batch UI & Stability
         run: |
           if [ -f build.gradle.kts ] || [ -f build.gradle ]; then
             TARGET_DIR="."
@@ -49,6 +49,9 @@ jobs:
           import android.graphics.RectF
           import android.graphics.drawable.BitmapDrawable
           import android.graphics.drawable.GradientDrawable
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.SystemClock
           import android.text.Editable
           import android.text.TextUtils
           import android.text.TextWatcher
@@ -94,6 +97,10 @@ jobs:
               private var pipMuted: Boolean = false
               private var pipExpanded: Boolean = false
 
+              private val mainHandler = Handler(Looper.getMainLooper())
+              @Volatile private var lastUiUpdateMs: Long = 0L
+              private var pendingUiRunnable: Runnable? = null
+
               data class YtCardMeta(
                   val videoId: String,
                   val fullTitle: String,
@@ -110,15 +117,89 @@ jobs:
 
               @Volatile private var lastYtCards: List<YtCardMeta> = emptyList()
               @Volatile private var lastPageUrl: String = ""
+              @Volatile private var activeBatchDialogRef: WeakReference<Dialog>? = null
               private val batchExecutor = Executors.newFixedThreadPool(8)
-              private val thumbCache = LruCache<String, Bitmap>(80)
+              private val thumbCache = LruCache<String, Bitmap>(64)
               private val sizeCache = ConcurrentHashMap<String, SizeInfo>()
-              private val sizeInFlight = ConcurrentHashMap<String, Boolean>()
               private val enhancedDialogs = Collections.newSetFromMap(WeakHashMap<Dialog, Boolean>())
+              private val configuredWebViews = Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
               private val viewVidMap = Collections.synchronizedMap(WeakHashMap<View, String>())
               private val lockedSizeMap = Collections.synchronizedMap(WeakHashMap<TextView, String>())
 
               private const val TAG_THUMB_VIEW = "tdm_batch_thumb_iv"
+
+              fun isIgnoredSniffUrl(rawUrl: String?): Boolean {
+                  if (rawUrl.isNullOrBlank()) return true
+                  val u = rawUrl.lowercase()
+                  if (u.startsWith("data:") || u.startsWith("blob:null")) return true
+                  if (u.contains("i.ytimg.com") || u.contains("yt3.ggpht.com") ||
+                      u.contains("yt3.googleusercontent.com") || u.contains("lh3.googleusercontent.com") ||
+                      u.contains("gstatic.com") || u.contains("doubleclick.net") ||
+                      u.contains("googlesyndication.com") || u.contains("google-analytics.com") ||
+                      u.contains("inkvm.com") || u.contains("/vi_webp/") || u.contains("storyboard")
+                  ) return true
+                  val clean = u.substringBefore('?').substringBefore('#')
+                  if (clean.endsWith(".jpg") || clean.endsWith(".jpeg") || clean.endsWith(".png") ||
+                      clean.endsWith(".webp") || clean.endsWith(".gif") || clean.endsWith(".svg") ||
+                      clean.endsWith(".ico") || clean.endsWith(".avif") || clean.endsWith(".css") ||
+                      clean.endsWith(".js") || clean.endsWith(".woff") || clean.endsWith(".woff2")
+                  ) return true
+                  return false
+              }
+
+              fun shouldUpdateMediaUiNow(retry: () -> Unit): Boolean {
+                  val now = SystemClock.uptimeMillis()
+                  val elapsed = now - lastUiUpdateMs
+                  if (elapsed >= 400L) {
+                      lastUiUpdateMs = now
+                      pendingUiRunnable?.let { mainHandler.removeCallbacks(it) }
+                      pendingUiRunnable = null
+                      return true
+                  }
+                  if (pendingUiRunnable == null) {
+                      val r = Runnable {
+                          pendingUiRunnable = null
+                          lastUiUpdateMs = 0L
+                          runCatching { retry() }
+                      }
+                      pendingUiRunnable = r
+                      mainHandler.postDelayed(r, 420L - elapsed)
+                  }
+                  return false
+              }
+
+              fun configureSmoothWebView(view: WebView?) {
+                  if (view == null || view === pipWebView) return
+                  if (!configuredWebViews.add(view)) return
+                  runCatching {
+                      view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                      view.overScrollMode = View.OVER_SCROLL_ALWAYS
+                      view.isVerticalScrollBarEnabled = true
+                      view.isScrollbarFadingEnabled = true
+                      view.scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+                      view.isNestedScrollingEnabled = true
+                      view.settings.mediaPlaybackRequiresUserGesture = false
+                  }
+              }
+
+              fun shouldBlockSwipeRefresh(parent: View): Boolean {
+                  fun checkWv(v: View): Boolean {
+                      if (v is WebView && v !== pipWebView && v.visibility == View.VISIBLE) {
+                          val u = v.url.orEmpty().lowercase()
+                          if (u.contains("youtube.com/shorts") || u.contains("youtube.com/watch") ||
+                              u.contains("sirtv") || u.contains("tv-sir") || u.contains("tiktok.com")
+                          ) return true
+                          if (v.scrollY > 0 || v.canScrollVertically(-1)) return true
+                      }
+                      if (v is ViewGroup) {
+                          for (i in 0 until v.childCount) {
+                              if (checkWv(v.getChildAt(i))) return true
+                          }
+                      }
+                      return false
+                  }
+                  return checkWv(parent)
+              }
 
               fun installCoreHooks(
                   activity: ComponentActivity,
@@ -146,7 +227,7 @@ jobs:
                   }
 
                   activity.window.decorView.postDelayed({
-                      installTopBarLock(activity, speedDialIdNames)
+                      installLightweightTopBarLock(activity, speedDialIdNames)
                   }, 300L)
 
                   var lastBackMs = 0L
@@ -224,7 +305,7 @@ jobs:
                   return false
               }
 
-              private fun installTopBarLock(activity: Activity, speedDialIdNames: List<String>) {
+              private fun installLightweightTopBarLock(activity: Activity, speedDialIdNames: List<String>) {
                   runCatching {
                       val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
                       val editText = findFirstEditText(root) ?: return
@@ -253,15 +334,14 @@ jobs:
                               ) targets.add(nextSibling)
                           }
                       }
-                      if (targets.isEmpty()) return
-                      root.viewTreeObserver.addOnGlobalLayoutListener {
-                          if (isVideoFullscreen) return@addOnGlobalLayoutListener
-                          for (v in targets) {
-                              if (v.visibility != View.VISIBLE || v.translationY != 0f || v.alpha < 0.99f) {
-                                  v.animate().cancel()
-                                  v.translationY = 0f
-                                  v.alpha = 1f
-                                  v.visibility = View.VISIBLE
+                      for (v in targets) {
+                          v.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                              if (isVideoFullscreen) return@addOnLayoutChangeListener
+                              if (view.visibility != View.VISIBLE || view.translationY != 0f || view.alpha < 0.99f) {
+                                  view.animate().cancel()
+                                  view.translationY = 0f
+                                  view.alpha = 1f
+                                  view.visibility = View.VISIBLE
                               }
                           }
                       }
@@ -299,84 +379,26 @@ jobs:
               fun enhanceBatchDialog(dialog: Dialog) {
                   val act = activityRef?.get() ?: return
                   if (!enhancedDialogs.add(dialog)) return
+                  activeBatchDialogRef = WeakReference(dialog)
                   val decor = dialog.window?.decorView ?: return
 
-                  fun runPass() {
-                      if (!dialog.isShowing) return
-                      val u = lastPageUrl.lowercase()
-                      if (!u.contains("youtube.com") && !u.contains("youtu.be")) return
-                      val cards = lastYtCards
-                      if (cards.isEmpty()) return
-
-                      val rows = mutableListOf<ViewGroup>()
-                      collectBatchRows(decor, rows)
-                      if (rows.isEmpty()) return
-
-                      val usedIndices = HashSet<Int>()
-                      for (row in rows) {
-                          val textViews = mutableListOf<TextView>()
-                          collectNonCheckboxTextViews(row, textViews)
-                          if (textViews.isEmpty()) continue
-
-                          val titleTv = textViews.firstOrNull {
-                              it.text?.toString()?.trim().orEmpty().matches(Regex("^\\d+\\.\\s+.*"))
-                          } ?: textViews.first()
-                          val subTv = textViews.firstOrNull { it !== titleTv }
-
-                          val titleStr = titleTv.text?.toString()?.trim().orEmpty()
-                          val numMatch = Regex("^(\\d+)\\.\\s*(.*)$").find(titleStr)
-                          val rowNum = numMatch?.groupValues?.get(1)?.toIntOrNull()
-                          val rawLabel = (numMatch?.groupValues?.get(2) ?: titleStr).trim()
-
-                          val existingVid = viewVidMap[row]
-                          val matched: YtCardMeta? = if (existingVid != null) {
-                              cards.firstOrNull { it.videoId == existingVid }
-                          } else {
-                              matchRowToCard(rawLabel, rowNum, cards, usedIndices)
-                          }
-
-                          if (matched == null) {
-                              if (rawLabel.contains("فتح تطبيق") || rawLabel.equals("Open App", true)) {
-                                  row.visibility = View.GONE
-                              }
-                              continue
-                          }
-
-                          viewVidMap[row] = matched.videoId
-                          val idxInList = cards.indexOfFirst { it.videoId == matched.videoId }
-                          if (idxInList >= 0) usedIndices.add(idxInList)
-
-                          val prefix = if (rowNum != null) "$rowNum. " else ""
-                          val cachedTitle = sizeCache[matched.videoId]?.title
-                          val bestTitle = when {
-                              matched.fullTitle.isNotBlank() && !isJunkTitle(matched.fullTitle) -> matched.fullTitle
-                              !cachedTitle.isNullOrBlank() -> cachedTitle
-                              else -> rawLabel
-                          }
-                          val targetTitleText = prefix + bestTitle
-                          if (titleTv.text?.toString() != targetTitleText) titleTv.text = targetTitleText
-                          titleTv.maxLines = 3
-                          titleTv.ellipsize = TextUtils.TruncateAt.END
-                          titleTv.setTextColor(Color.WHITE)
-
-                          attachThumbnail(act, row, titleTv, matched.videoId, matched.thumbUrl)
-
-                          if (subTv != null) {
-                              installSizeGuard(subTv)
-                              applyFastSize(act, subTv, titleTv, prefix, matched)
-                          }
-                      }
+                  val wv = findVisibleWebView(act.window.decorView)
+                  val curUrl = (wv?.url ?: lastPageUrl).lowercase()
+                  if (curUrl.contains("youtube.com") || curUrl.contains("youtu.be")) {
+                      lastPageUrl = curUrl
+                      wv?.evaluateJavascript("window.__tdmScanYtNow && window.__tdmScanYtNow();", null)
                   }
 
-                  decor.post { runPass() }
-                  decor.postDelayed({ runPass() }, 250L)
+                  decor.post { refreshBatchDialogRows(act, dialog) }
+                  decor.postDelayed({ refreshBatchDialogRows(act, dialog) }, 300L)
+                  decor.postDelayed({ refreshBatchDialogRows(act, dialog) }, 750L)
 
                   var lastRunMs = 0L
                   val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-                      val now = System.currentTimeMillis()
-                      if (now - lastRunMs > 180L) {
+                      val now = SystemClock.uptimeMillis()
+                      if (now - lastRunMs > 220L) {
                           lastRunMs = now
-                          runPass()
+                          refreshBatchDialogRows(act, dialog)
                       }
                   }
                   decor.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
@@ -388,6 +410,74 @@ jobs:
                   })
               }
 
+              private fun refreshBatchDialogRows(act: Activity, dialog: Dialog) {
+                  if (!dialog.isShowing) return
+                  val u = (findVisibleWebView(act.window.decorView)?.url ?: lastPageUrl).lowercase()
+                  if (!u.contains("youtube.com") && !u.contains("youtu.be")) return
+                  val cards = lastYtCards
+                  if (cards.isEmpty()) return
+                  val decor = dialog.window?.decorView ?: return
+
+                  val rows = mutableListOf<ViewGroup>()
+                  collectBatchRows(decor, rows)
+                  if (rows.isEmpty()) return
+
+                  val usedIndices = HashSet<Int>()
+                  for (row in rows) {
+                      val textViews = mutableListOf<TextView>()
+                      collectNonCheckboxTextViews(row, textViews)
+                      if (textViews.isEmpty()) continue
+
+                      val titleTv = textViews.firstOrNull {
+                          it.text?.toString()?.trim().orEmpty().matches(Regex("^\\d+\\.\\s+.*"))
+                      } ?: textViews.first()
+                      val subTv = textViews.firstOrNull { it !== titleTv }
+
+                      val titleStr = titleTv.text?.toString()?.trim().orEmpty()
+                      val numMatch = Regex("^(\\d+)\\.\\s*(.*)$").find(titleStr)
+                      val rowNum = numMatch?.groupValues?.get(1)?.toIntOrNull()
+                      val rawLabel = (numMatch?.groupValues?.get(2) ?: titleStr).trim()
+
+                      val existingVid = viewVidMap[row]
+                      val matched: YtCardMeta? = if (existingVid != null) {
+                          cards.firstOrNull { it.videoId == existingVid }
+                      } else {
+                          matchRowToCard(rawLabel, rowNum, cards, usedIndices)
+                      }
+
+                      if (matched == null) {
+                          if (rawLabel.contains("فتح تطبيق") || rawLabel.equals("Open App", true)) {
+                              row.visibility = View.GONE
+                          }
+                          continue
+                      }
+
+                      viewVidMap[row] = matched.videoId
+                      val idxInList = cards.indexOfFirst { it.videoId == matched.videoId }
+                      if (idxInList >= 0) usedIndices.add(idxInList)
+
+                      val prefix = if (rowNum != null) "$rowNum. " else ""
+                      val cachedTitle = sizeCache[matched.videoId]?.title
+                      val bestTitle = when {
+                          matched.fullTitle.isNotBlank() && !isJunkTitle(matched.fullTitle) -> matched.fullTitle
+                          !cachedTitle.isNullOrBlank() -> cachedTitle
+                          else -> rawLabel
+                      }
+                      val targetTitleText = prefix + bestTitle
+                      if (titleTv.text?.toString() != targetTitleText) titleTv.text = targetTitleText
+                      titleTv.maxLines = 3
+                      titleTv.ellipsize = TextUtils.TruncateAt.END
+                      titleTv.setTextColor(Color.WHITE)
+
+                      attachThumbnail(act, row, titleTv, matched.videoId, matched.thumbUrl)
+
+                      if (subTv != null) {
+                          installSizeGuard(subTv)
+                          applyFastSize(act, subTv, titleTv, prefix, matched)
+                      }
+                  }
+              }
+
               private fun isJunkTitle(s: String): Boolean {
                   val t = s.trim()
                   if (t.isEmpty()) return true
@@ -397,18 +487,9 @@ jobs:
                   return false
               }
 
-              private fun matchRowToCard(
-                  rawLabel: String,
-                  rowNum: Int?,
-                  cards: List<YtCardMeta>,
-                  usedIndices: Set<Int>
-              ): YtCardMeta? {
-                  for (i in cards.indices) {
-                      if (i !in usedIndices && cards[i].fullTitle.isNotBlank() && cards[i].fullTitle.equals(rawLabel, true)) return cards[i]
-                  }
-                  for (i in cards.indices) {
-                      if (i !in usedIndices && cards[i].rawTexts.any { it.equals(rawLabel, true) }) return cards[i]
-                  }
+              private fun matchRowToCard(rawLabel: String, rowNum: Int?, cards: List<YtCardMeta>, usedIndices: Set<Int>): YtCardMeta? {
+                  for (i in cards.indices) if (i !in usedIndices && cards[i].fullTitle.isNotBlank() && cards[i].fullTitle.equals(rawLabel, true)) return cards[i]
+                  for (i in cards.indices) if (i !in usedIndices && cards[i].rawTexts.any { it.equals(rawLabel, true) }) return cards[i]
                   if (rawLabel.matches(Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$"))) {
                       for (i in cards.indices) if (i !in usedIndices && cards[i].duration == rawLabel) return cards[i]
                   }
@@ -425,8 +506,7 @@ jobs:
 
               private fun collectBatchRows(v: View, out: MutableList<ViewGroup>) {
                   if (v !is ViewGroup) return
-                  var hasCheckbox = false
-                  var hasChildRow = false
+                  var hasCheckbox = false; var hasChildRow = false
                   for (i in 0 until v.childCount) {
                       val c = v.getChildAt(i)
                       if (c is CompoundButton) hasCheckbox = true
@@ -453,10 +533,7 @@ jobs:
               }
 
               private fun attachThumbnail(activity: Activity, row: ViewGroup, titleTv: TextView, videoId: String, thumbUrl: String) {
-                  val w = dp(activity, 92)
-                  val h = dp(activity, 54)
-                  val radius = dp(activity, 6).toFloat()
-
+                  val w = dp(activity, 92); val h = dp(activity, 54); val radius = dp(activity, 6).toFloat()
                   if (row is LinearLayout && row.orientation == LinearLayout.HORIZONTAL) {
                       var iv = row.findViewWithTag<ImageView>(TAG_THUMB_VIEW)
                       if (iv == null) {
@@ -465,24 +542,17 @@ jobs:
                               if (ch !is CompoundButton && ch.tag != TAG_THUMB_VIEW) {
                                   val clp = ch.layoutParams as? LinearLayout.LayoutParams
                                   if (clp != null && clp.weight == 0f && clp.width == ViewGroup.LayoutParams.MATCH_PARENT) {
-                                      clp.width = 0
-                                      clp.weight = 1f
-                                      ch.layoutParams = clp
+                                      clp.width = 0; clp.weight = 1f; ch.layoutParams = clp
                                   }
                               }
                           }
                           iv = ImageView(activity).apply {
                               tag = TAG_THUMB_VIEW
                               scaleType = ImageView.ScaleType.CENTER_CROP
-                              background = GradientDrawable().apply {
-                                  setColor(Color.parseColor("#1D222B"))
-                                  cornerRadius = radius
-                              }
+                              background = GradientDrawable().apply { setColor(Color.parseColor("#1D222B")); cornerRadius = radius }
                               clipToOutline = true
                               layoutParams = LinearLayout.LayoutParams(w, h).apply {
-                                  gravity = Gravity.CENTER_VERTICAL
-                                  marginStart = dp(activity, 6)
-                                  marginEnd = dp(activity, 8)
+                                  gravity = Gravity.CENTER_VERTICAL; marginStart = dp(activity, 6); marginEnd = dp(activity, 8)
                               }
                           }
                           val insertIdx = if (row.childCount > 0 && row.getChildAt(0) is CompoundButton) 1 else 0
@@ -496,9 +566,7 @@ jobs:
                           val bmp = downloadRoundedThumb(thumbUrl, w, h, radius)
                           if (bmp != null) {
                               thumbCache.put(videoId, bmp)
-                              activity.runOnUiThread {
-                                  if (viewVidMap[targetIv] == videoId) targetIv.setImageBitmap(bmp)
-                              }
+                              activity.runOnUiThread { if (viewVidMap[targetIv] == videoId) targetIv.setImageBitmap(bmp) }
                           }
                       }
                   } else {
@@ -571,15 +639,12 @@ jobs:
                   viewVidMap[subTv] = card.videoId
                   if (card.isLive) {
                       val liveText = "بث مباشر • لا يوجد حجم ثابت"
-                      lockedSizeMap[subTv] = liveText
-                      subTv.text = liveText
-                      subTv.setTextColor(Color.parseColor("#F87171"))
+                      lockedSizeMap[subTv] = liveText; subTv.text = liveText; subTv.setTextColor(Color.parseColor("#F87171"))
                       return
                   }
                   sizeCache[card.videoId]?.let { cached ->
                       val display = if (card.duration.isNotBlank()) "${cached.label} • ${card.duration}" else cached.label
-                      lockedSizeMap[subTv] = display
-                      subTv.text = display
+                      lockedSizeMap[subTv] = display; subTv.text = display
                       subTv.setTextColor(Color.parseColor(if (cached.exact) "#4ADE80" else "#FBBF24"))
                       if (!cached.title.isNullOrBlank() && isJunkTitle(card.fullTitle)) titleTv.text = prefix + cached.title
                       return
@@ -591,8 +656,7 @@ jobs:
                       activity.runOnUiThread {
                           if (viewVidMap[subTv] == card.videoId) {
                               val display = if (card.duration.isNotBlank()) "${info.label} • ${card.duration}" else info.label
-                              lockedSizeMap[subTv] = display
-                              subTv.text = display
+                              lockedSizeMap[subTv] = display; subTv.text = display
                               subTv.setTextColor(Color.parseColor(if (info.exact) "#4ADE80" else "#FBBF24"))
                               if (!info.title.isNullOrBlank() && isJunkTitle(card.fullTitle)) titleTv.text = prefix + info.title
                           }
@@ -624,9 +688,7 @@ jobs:
                       val conn = (URL("https://m.youtube.com/watch?v=$videoId").openConnection() as HttpURLConnection).apply {
                           connectTimeout = 2800; readTimeout = 2800
                           setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
-                          runCatching { CookieManager.getInstance().getCookie("https://m.youtube.com") }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
-                              setRequestProperty("Cookie", it)
-                          }
+                          runCatching { CookieManager.getInstance().getCookie("https://m.youtube.com") }.getOrNull()?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
                       }
                       if (conn.responseCode in 200..299) {
                           val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -636,7 +698,6 @@ jobs:
                       } else null
                   }.getOrNull()
                   if (fromWatch != null) return fromWatch
-
                   val secs = parseDurationSeconds(durationText)
                   if (secs > 0) return SizeInfo("360p • ~${formatBytes(secs * 65_000L)}", null, false)
                   return SizeInfo("240p-480p • متاح للتحميل", null, false)
@@ -649,15 +710,8 @@ jobs:
                   var depth = 0; var inStr = false; var esc = false
                   for (p in i until src.length) {
                       val c = src[p]
-                      if (inStr) {
-                          if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') inStr = false
-                      } else {
-                          when (c) {
-                              '"' -> inStr = true
-                              '{' -> depth++
-                              '}' -> { depth--; if (depth == 0) return src.substring(i, p + 1) }
-                          }
-                      }
+                      if (inStr) { if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') inStr = false }
+                      else { when (c) { '"' -> inStr = true; '{' -> depth++; '}' -> { depth--; if (depth == 0) return src.substring(i, p + 1) } } }
                   }
                   return null
               }
@@ -665,9 +719,7 @@ jobs:
               private fun parsePlayerResponseSize(root: JSONObject): SizeInfo? {
                   val vd = root.optJSONObject("videoDetails")
                   val title = vd?.optString("title")?.takeIf { it.isNotBlank() }
-                  if (vd?.optBoolean("isLive", false) == true || (vd?.optBoolean("isLiveContent", false) == true && vd.optLong("lengthSeconds", 0L) == 0L)) {
-                      return SizeInfo("بث مباشر", title, true)
-                  }
+                  if (vd?.optBoolean("isLive", false) == true || (vd?.optBoolean("isLiveContent", false) == true && vd.optLong("lengthSeconds", 0L) == 0L)) return SizeInfo("بث مباشر", title, true)
                   val sd = root.optJSONObject("streamingData") ?: return null
                   val formats = sd.optJSONArray("formats")
                   var bestMuxedBytes = 0L; var bestMuxedQ = "360p"
@@ -676,14 +728,10 @@ jobs:
                           val f = formats.optJSONObject(i) ?: continue
                           val q = f.optString("qualityLabel", "360p").ifBlank { "360p" }
                           val bytes = computeFormatBytes(f)
-                          if (bytes > 0L) {
-                              bestMuxedBytes = bytes; bestMuxedQ = q
-                              if (f.optInt("itag") == 18 || q.startsWith("360") || q.startsWith("480")) break
-                          }
+                          if (bytes > 0L) { bestMuxedBytes = bytes; bestMuxedQ = q; if (f.optInt("itag") == 18 || q.startsWith("360") || q.startsWith("480")) break }
                       }
                   }
                   if (bestMuxedBytes > 0L) return SizeInfo("$bestMuxedQ • ${formatBytes(bestMuxedBytes)}", title, true)
-
                   val adaptive = sd.optJSONArray("adaptiveFormats")
                   var bestVidBytes = 0L; var bestVidQ = "360p"; var bestAudBytes = 0L
                   if (adaptive != null) {
@@ -701,8 +749,7 @@ jobs:
                       }
                   }
                   val total = bestVidBytes + bestAudBytes
-                  if (total > 0L) return SizeInfo("$bestVidQ • ${formatBytes(total)}", title, true)
-                  return null
+                  return if (total > 0L) SizeInfo("$bestVidQ • ${formatBytes(total)}", title, true) else null
               }
 
               private fun computeFormatBytes(f: JSONObject): Long {
@@ -715,11 +762,7 @@ jobs:
 
               private fun parseDurationSeconds(dur: String): Long {
                   val parts = dur.trim().split(":").mapNotNull { it.toLongOrNull() }
-                  return when (parts.size) {
-                      2 -> parts[0] * 60 + parts[1]
-                      3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
-                      else -> 0L
-                  }
+                  return when (parts.size) { 2 -> parts[0] * 60 + parts[1]; 3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]; else -> 0L }
               }
 
               private fun formatBytes(bytes: Long): String = when {
@@ -731,49 +774,46 @@ jobs:
 
               fun onPageFinished(view: WebView?, url: String?) {
                   if (view == null || view === pipWebView) return
+                  configureSmoothWebView(view)
                   val u = url.orEmpty()
                   lastPageUrl = u
                   val ul = u.lowercase()
-                  runCatching {
-                      view.settings.mediaPlaybackRequiresUserGesture = false
-                      if (ul.startsWith("http")) view.visibility = View.VISIBLE
-                  }
+                  runCatching { if (ul.startsWith("http")) view.visibility = View.VISIBLE }
+
                   if (ul.contains("sirtv") || ul.contains("tv-sir") || ul.contains("sitv.") || ul.contains("kooora")) {
                       val js = """
                           (function(){
                             if(!document.getElementById('tdm-eye-sir')){
                               var st=document.createElement('style'); st.id='tdm-eye-sir';
-                              st.textContent='html,body{background:#121418!important;color:#dce1e8!important;overscroll-behavior:contain!important;}*{animation:none!important;transition:none!important;}a[href*="t.me"],a[href*="telegram"],a[href*="play.google.com"],a[href*="inkvm"],[class*="popup"],[id*="popup"]{display:none!important;}';
+                              st.textContent='html,body{background:#121418!important;color:#dce1e8!important;-webkit-overflow-scrolling:touch!important;}a[href*="t.me"],a[href*="telegram"],a[href*="play.google.com"],a[href*="inkvm"],[class*="popup"],[id*="popup"]{display:none!important;}';
                               (document.head||document.documentElement).appendChild(st);
                             }
                             function cleanAds(){
                               var kws=['المراهنات','توقعات مباريات','انضم الآن','كورة بلس','Google Play','اضغط هنا'];
                               var nodes=document.querySelectorAll('div,section,aside,a');
                               for(var i=0;i<nodes.length;i++){
-                                var el=nodes[i];
-                                if(el.querySelector('video,iframe')) continue;
+                                var el=nodes[i]; if(el.querySelector('video,iframe')) continue;
                                 var t=(el.innerText||'').trim();
                                 if(t.length>0 && t.length<260){
-                                  for(var k=0;k<kws.length;k++){
-                                    if(t.indexOf(kws[k])!==-1){ el.style.setProperty('display','none','important'); break; }
-                                  }
+                                  for(var k=0;k<kws.length;k++){ if(t.indexOf(kws[k])!==-1){ el.style.setProperty('display','none','important'); break; } }
                                 }
                               }
                             }
-                            cleanAds(); setTimeout(cleanAds, 900); setTimeout(cleanAds, 2400);
+                            cleanAds(); setTimeout(cleanAds, 1200);
                           })();
                       """.trimIndent()
                       view.evaluateJavascript(js, null)
                   }
+
                   if (ul.contains("youtube.com")) {
                       val ytJs = """
                           (function(){
                             if(!document.getElementById('tdm-eye-yt')){
                               var st=document.createElement('style'); st.id='tdm-eye-yt';
-                              st.textContent='html,body{background:#0f0f0f!important;overscroll-behavior:contain!important;}ytm-mealbar-promo-renderer,ytm-promoted-sparkles-web-renderer,ytm-ad-slot-renderer{display:none!important;}';
+                              st.textContent='html,body{background:#0f0f0f!important;-webkit-overflow-scrolling:touch!important;touch-action:pan-y!important;}ytm-mealbar-promo-renderer,ytm-promoted-sparkles-web-renderer,ytm-ad-slot-renderer{display:none!important;}';
                               (document.head||document.documentElement).appendChild(st);
                             }
-                            function scanYtCards(){
+                            window.__tdmScanYtNow=function(){
                               var map={}, order=[];
                               var curM=location.href.match(/(?:watch\?v=|\/shorts\/)([A-Za-z0-9_-]{11})/);
                               var curId=curM?curM[1]:null;
@@ -817,15 +857,8 @@ jobs:
                               var out=[];
                               for(var j=0;j<order.length;j++){ out.push(map[order[j]]); }
                               if(out.length>0) console.log('TURBODM_YT_META:'+JSON.stringify(out.slice(0, 60)));
-                            }
-                            scanYtCards();
-                            if(!window.__tdmYtScanInstalled){
-                              window.__tdmYtScanInstalled=true;
-                              var stTimer=null;
-                              function scheduleScan(){ clearTimeout(stTimer); stTimer=setTimeout(scanYtCards, 500); }
-                              window.addEventListener('scroll', scheduleScan, {passive:true});
-                              setInterval(scanYtCards, 2500);
-                            }
+                            };
+                            setTimeout(window.__tdmScanYtNow, 1200);
                             if(window.__tdmYtDualInstalled) return;
                             window.__tdmYtDualInstalled=true;
                             var timer=null, sx=0, sy=0, fired=false;
@@ -838,10 +871,7 @@ jobs:
                                 }
                                 if(cur.querySelector){
                                   var a=cur.querySelector('a[href*="/watch?v="],a[href*="/shorts/"]');
-                                  if(a && a.href){
-                                    var m2=a.href.match(/(?:watch\?v=|\/shorts\/)([A-Za-z0-9_-]{11})/);
-                                    if(m2) return m2[1];
-                                  }
+                                  if(a && a.href){ var m2=a.href.match(/(?:watch\?v=|\/shorts\/)([A-Za-z0-9_-]{11})/); if(m2) return m2[1]; }
                                 }
                                 cur=cur.parentElement;
                               }
@@ -861,10 +891,7 @@ jobs:
                                 console.log('TURBODM_PIP:'+vid);
                                 if(wasPlaying){
                                   [400, 1000, 1800, 2800].forEach(function(ms){
-                                    setTimeout(function(){
-                                      var v=document.querySelector('video');
-                                      if(v && v.paused) try{v.play();}catch(_){}
-                                    }, ms);
+                                    setTimeout(function(){ var v=document.querySelector('video'); if(v && v.paused) try{v.play();}catch(_){} }, ms);
                                   });
                                 }
                               }, 1500);
@@ -902,13 +929,10 @@ jobs:
                           }
                           if (list.isNotEmpty()) {
                               lastYtCards = list
-                              list.take(12).forEach { card ->
-                                  if (!card.isLive && !sizeCache.containsKey(card.videoId) && sizeInFlight.putIfAbsent(card.videoId, true) == null) {
-                                      batchExecutor.execute {
-                                          try { sizeCache[card.videoId] = fetchFastYouTubeSize(card.videoId, card.duration) }
-                                          finally { sizeInFlight.remove(card.videoId) }
-                                      }
-                                  }
+                              val act = activityRef?.get()
+                              val dlg = activeBatchDialogRef?.get()
+                              if (act != null && dlg != null && dlg.isShowing) {
+                                  act.runOnUiThread { refreshBatchDialogRows(act, dlg) }
                               }
                           }
                       }
@@ -1081,19 +1105,40 @@ jobs:
                   i += 1
               return -1
 
-          def wrap_fun_try_catch(txt, fun_name):
-              m = re.search(r'(fun\s+' + re.escape(fun_name) + r'\s*\([^)]*\)\s*(?::\s*Unit\s*)?\{)', txt)
+          def patch_update_floating_media(txt):
+              m = re.search(r'(fun\s+updateFloatingMediaButtons\s*\(\s*\)\s*(?::\s*Unit\s*)?\{)', txt)
               if not m: return txt
               start = m.end() - 1
               end = find_brace(txt, start)
               if end == -1: return txt
               body = txt[start+1:end]
-              if "catch (_: Throwable)" in body: return txt
-              return txt[:start+1] + "\n        try {" + body + "\n        } catch (_: Throwable) {}\n    " + txt[end:]
+              if "shouldUpdateMediaUiNow" in body: return txt
+              guard = "\n        if (!com.turbodm.browser.TurboPatchHelper.shouldUpdateMediaUiNow { updateFloatingMediaButtons() }) return\n        try {"
+              return txt[:start+1] + guard + body + "\n        } catch (_: Throwable) {}\n    " + txt[end:]
+
+          def guard_sniffer_file(txt):
+              if "isIgnoredSniffUrl" in txt: return txt
+              pat = re.compile(
+                  r'(fun\s+(\w+)\s*\(\s*(?:val\s+)?(url|urlStr|rawUrl|requestUrl|link)\s*:\s*String\??[^)]*\)\s*(?::\s*([A-Za-z0-9_<>,\s?]+?))?\s*\{)',
+                  re.M
+              )
+              out, last = [], 0
+              for m in pat.finditer(txt):
+                  out.append(txt[last:m.end()])
+                  fname, pname, rtype = m.group(2).lower(), m.group(3), (m.group(4) or "").strip()
+                  if not any(b in fname for b in ("ignore", "skip", "block", "exclude", "image", "thumb", "ad")):
+                      if rtype.endswith("?"):
+                          out.append(f"\n        if (com.turbodm.browser.TurboPatchHelper.isIgnoredSniffUrl({pname})) return null\n")
+                      elif rtype == "Boolean":
+                          out.append(f"\n        if (com.turbodm.browser.TurboPatchHelper.isIgnoredSniffUrl({pname})) return false\n")
+                      elif rtype in ("", "Unit"):
+                          out.append(f"\n        if (com.turbodm.browser.TurboPatchHelper.isIgnoredSniffUrl({pname})) return\n")
+                  last = m.end()
+              out.append(txt[last:])
+              return "".join(out)
 
           def hook_batch_dialog_show(txt):
-              if "التحميل الدفعي" not in txt or "TurboPatchHelper.onDialogShown" in txt:
-                  return txt
+              if "التحميل الدفعي" not in txt or "TurboPatchHelper.onDialogShown" in txt: return txt
               idx = txt.find("التحميل الدفعي")
               fun_matches = list(re.finditer(r'\bfun\s+\w+\s*\([^)]*\)[^{]*\{', txt[:idx]))
               if not fun_matches: return txt
@@ -1239,6 +1284,9 @@ jobs:
                   txt = open(path, "r", encoding="utf-8").read()
                   orig = txt
 
+                  if "sniff" in fn.lower():
+                      txt = guard_sniffer_file(txt)
+
                   if "doubleclick.net" in txt and "inkvm.com" not in txt:
                       extra = ", ".join(f'"{d}"' for d in AD_DOMAINS)
                       txt = txt.replace('"doubleclick.net"', f'"doubleclick.net", {extra}', 1)
@@ -1256,21 +1304,14 @@ jobs:
                   txt = re.sub(r'((?:media|sniff|video|stream|detected)[A-Za-z0-9_]*\s*:\s*MutableList\s*<\s*([^>]+)\s*>\s*=\s*)mutableListOf\s*\(\s*\)', r'\1java.util.concurrent.CopyOnWriteArrayList<\2>()', txt, flags=re.I)
 
                   if "fun updateFloatingMediaButtons" in txt:
-                      txt = wrap_fun_try_catch(txt, "updateFloatingMediaButtons")
+                      txt = patch_update_floating_media(txt)
 
                   if "setOnRefreshListener" in txt and "setOnChildScrollUpCallback" not in txt:
                       def repl_swipe(m):
                           ind, pref = m.group(1), m.group(2)
                           patch = (
-                              f"{ind}{pref}setDistanceToTriggerSync(400)\n"
-                              f"{ind}{pref}setOnChildScrollUpCallback {{ parent, _ ->\n"
-                              f"{ind}    fun canWvScrollUp(v: android.view.View): Boolean {{\n"
-                              f"{ind}        if (v is android.webkit.WebView && v.visibility == android.view.View.VISIBLE && (v.scrollY > 2 || v.canScrollVertically(-1))) return true\n"
-                              f"{ind}        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) if (canWvScrollUp(v.getChildAt(i))) return true\n"
-                              f"{ind}        return false\n"
-                              f"{ind}    }}\n"
-                              f"{ind}    canWvScrollUp(parent)\n"
-                              f"{ind}}}\n"
+                              f"{ind}{pref}setDistanceToTriggerSync(480)\n"
+                              f"{ind}{pref}setOnChildScrollUpCallback {{ parent, _ -> com.turbodm.browser.TurboPatchHelper.shouldBlockSwipeRefresh(parent) }}\n"
                           )
                           return patch + m.group(0)
                       txt = re.sub(r'^([ \t]*)((?:[\w?.]+\.)?)setOnRefreshListener\s*(?:\{|\()', repl_swipe, txt, flags=re.M)
