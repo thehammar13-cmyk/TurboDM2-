@@ -907,6 +907,94 @@ jobs:
                           </FrameLayout>
                       </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
+                      <!-- ==================== المشغل الثاني العائم داخل نفس الصفحة (Dual Player) ==================== -->
+                      <androidx.cardview.widget.CardView
+                          xmlns:app="http://schemas.android.com/apk/res-auto"
+                          android:id="@+id/dualMiniPlayerCard"
+                          android:layout_width="235dp"
+                          android:layout_height="158dp"
+                          android:layout_alignParentStart="true"
+                          android:layout_alignParentBottom="true"
+                          android:layout_marginStart="10dp"
+                          android:layout_marginBottom="46dp"
+                          android:elevation="22dp"
+                          android:translationZ="22dp"
+                          android:visibility="gone"
+                          app:cardBackgroundColor="#0D1117"
+                          app:cardCornerRadius="12dp"
+                          app:cardElevation="12dp">
+
+                          <LinearLayout
+                              android:layout_width="match_parent"
+                              android:layout_height="match_parent"
+                              android:background="@drawable/bg_speed_dial_card"
+                              android:orientation="vertical"
+                              android:padding="1.5dp">
+
+                              <LinearLayout
+                                  android:id="@+id/dualPlayerHeader"
+                                  android:layout_width="match_parent"
+                                  android:layout_height="28dp"
+                                  android:background="@color/bg_secondary"
+                                  android:gravity="center_vertical"
+                                  android:layoutDirection="rtl"
+                                  android:orientation="horizontal"
+                                  android:paddingHorizontal="6dp">
+
+                                  <TextView
+                                      android:id="@+id/tvDualPlayerTitle"
+                                      android:layout_width="0dp"
+                                      android:layout_height="wrap_content"
+                                      android:layout_weight="1"
+                                      android:ellipsize="end"
+                                      android:singleLine="true"
+                                      android:text="🎬 مشغل 2 (اسحب)"
+                                      android:textColor="@color/accent_gold"
+                                      android:textSize="9sp"
+                                      android:textStyle="bold" />
+
+                                  <TextView
+                                      android:id="@+id/btnDualMute"
+                                      android:layout_width="24dp"
+                                      android:layout_height="24dp"
+                                      android:gravity="center"
+                                      android:text="🔊"
+                                      android:textSize="11sp" />
+
+                                  <TextView
+                                      android:id="@+id/btnDualSwap"
+                                      android:layout_width="24dp"
+                                      android:layout_height="24dp"
+                                      android:gravity="center"
+                                      android:text="⇅"
+                                      android:textColor="@color/accent_green"
+                                      android:textSize="12sp"
+                                      android:textStyle="bold" />
+
+                                  <ImageButton
+                                      android:id="@+id/btnDualResize"
+                                      android:layout_width="24dp"
+                                      android:layout_height="24dp"
+                                      android:background="?attr/selectableItemBackgroundBorderless"
+                                      android:src="@drawable/ic_pip" />
+
+                                  <ImageButton
+                                      android:id="@+id/btnDualClose"
+                                      android:layout_width="24dp"
+                                      android:layout_height="24dp"
+                                      android:background="?attr/selectableItemBackgroundBorderless"
+                                      android:src="@drawable/ic_close" />
+                              </LinearLayout>
+
+                              <FrameLayout
+                                  android:id="@+id/dualWebViewContainer"
+                                  android:layout_width="match_parent"
+                                  android:layout_height="0dp"
+                                  android:layout_weight="1"
+                                  android:background="#000000" />
+                          </LinearLayout>
+                      </androidx.cardview.widget.CardView>
+
                       <!-- ==================== الزر الذهبي العائم الثابت دائماً في جميع المواقع ==================== -->
                       <FrameLayout
                           android:id="@+id/fabGoldenContainer"
@@ -4378,6 +4466,14 @@ jobs:
               private View customVideoView;
               private WebChromeClient.CustomViewCallback customVideoCallback;
 
+              private View dualMiniPlayerCard;
+              private FrameLayout dualWebViewContainer;
+              private WebView dualWebView;
+              private TextView tvDualPlayerTitle, btnDualMute;
+              private boolean isDualPlayerMuted = false;
+              private boolean isDualPlayerExpanded = false;
+              private String currentDualVideoUrl = "";
+
               private final List<String[]> speedDialSites = new ArrayList<>();
               private SpeedDialAdapter speedDialAdapter;
               private int qualityPresetIndex = 0;
@@ -4692,7 +4788,241 @@ jobs:
                       }
                   });
 
+                  initDualMiniPlayer();
                   mainHandler.post(this::ensureGoldenButtonVisible);
+              }
+
+              // ==================== المشغل الثاني المزدوج داخل نفس الصفحة ====================
+              @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
+              private void initDualMiniPlayer() {
+                  dualMiniPlayerCard = findViewById(R.id.dualMiniPlayerCard);
+                  dualWebViewContainer = findViewById(R.id.dualWebViewContainer);
+                  tvDualPlayerTitle = findViewById(R.id.tvDualPlayerTitle);
+                  btnDualMute = findViewById(R.id.btnDualMute);
+
+                  if (dualMiniPlayerCard == null) return;
+
+                  findViewById(R.id.btnDualClose).setOnClickListener(v -> closeDualMiniPlayer());
+
+                  btnDualMute.setOnClickListener(v -> {
+                      isDualPlayerMuted = !isDualPlayerMuted;
+                      btnDualMute.setText(isDualPlayerMuted ? "🔇" : "🔊");
+                      if (dualWebView != null) {
+                          dualWebView.evaluateJavascript(
+                                  "javascript:(function(){var vids=document.querySelectorAll('video,audio');for(var i=0;i<vids.length;i++){vids[i].muted=" + isDualPlayerMuted + ";}})()",
+                                  null);
+                      }
+                  });
+
+                  findViewById(R.id.btnDualSwap).setOnClickListener(v -> {
+                      if (!currentDualVideoUrl.isEmpty()) {
+                          String urlToMain = currentDualVideoUrl;
+                          closeDualMiniPlayer();
+                          loadUrlOrSearch(urlToMain);
+                      }
+                  });
+
+                  findViewById(R.id.btnDualResize).setOnClickListener(v -> {
+                      isDualPlayerExpanded = !isDualPlayerExpanded;
+                      float density = getResources().getDisplayMetrics().density;
+                      android.view.ViewGroup.LayoutParams lp = dualMiniPlayerCard.getLayoutParams();
+                      lp.width = (int) ((isDualPlayerExpanded ? 315 : 235) * density);
+                      lp.height = (int) ((isDualPlayerExpanded ? 210 : 158) * density);
+                      dualMiniPlayerCard.setLayoutParams(lp);
+                      dualMiniPlayerCard.bringToFront();
+                      ensureGoldenButtonVisible();
+                  });
+
+                  View header = findViewById(R.id.dualPlayerHeader);
+                  header.setOnTouchListener(new View.OnTouchListener() {
+                      private float dX, dY;
+
+                      @Override
+                      public boolean onTouch(View v, MotionEvent event) {
+                          switch (event.getActionMasked()) {
+                              case MotionEvent.ACTION_DOWN:
+                                  dX = dualMiniPlayerCard.getX() - event.getRawX();
+                                  dY = dualMiniPlayerCard.getY() - event.getRawY();
+                                  dualMiniPlayerCard.bringToFront();
+                                  ensureGoldenButtonVisible();
+                                  return true;
+                              case MotionEvent.ACTION_MOVE:
+                                  if (panelBrowser != null) {
+                                      float maxX = Math.max(0f, panelBrowser.getWidth() - dualMiniPlayerCard.getWidth());
+                                      float maxY = Math.max(0f, panelBrowser.getHeight() - dualMiniPlayerCard.getHeight());
+                                      float nx = Math.max(0f, Math.min(maxX, event.getRawX() + dX));
+                                      float ny = Math.max(0f, Math.min(maxY, event.getRawY() + dY));
+                                      dualMiniPlayerCard.setX(nx);
+                                      dualMiniPlayerCard.setY(ny);
+                                  }
+                                  return true;
+                          }
+                          return false;
+                      }
+                  });
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              private void openDualMiniPlayer(String targetUrl, String title) {
+                  if (targetUrl == null || targetUrl.trim().isEmpty()) return;
+                  if (dualMiniPlayerCard == null || dualWebViewContainer == null) return;
+
+                  // 1. حماية المشغل الرئيسي من التوقف عند بدء تشغيل المشغل الثاني
+                  final WebView primaryWv = getCurrentWebView();
+                  if (primaryWv != null) {
+                      protectPrimaryPlayerFromPausing(primaryWv);
+                  }
+
+                  // 2. تجهيز رابط الفيديو للمشغل الثاني
+                  String playUrl = targetUrl.trim();
+                  String ytId = AdBlocker.extractYouTubeVideoId(playUrl);
+                  if (!ytId.isEmpty()) {
+                      playUrl = "https://m.youtube.com/watch?v=" + ytId;
+                  }
+                  currentDualVideoUrl = playUrl;
+
+                  String displayTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "مشغل 2";
+                  tvDualPlayerTitle.setText("🎬 " + displayTitle);
+
+                  // 3. إنشاء أو إعادة تهيئة WebView المشغل الثاني المستقل
+                  if (dualWebView != null) {
+                      dualWebView.stopLoading();
+                      dualWebViewContainer.removeAllViews();
+                      dualWebView.destroy();
+                      dualWebView = null;
+                  }
+
+                  dualWebView = new WebView(this);
+                  dualWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                  WebSettings ws = dualWebView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setDatabaseEnabled(true);
+                  ws.setLoadWithOverviewMode(true);
+                  ws.setUseWideViewPort(true);
+                  ws.setMediaPlaybackRequiresUserGesture(false);
+                  ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                  ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36");
+                  CookieManager.getInstance().setAcceptCookie(true);
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(dualWebView, true);
+
+                  dualWebView.setWebViewClient(new WebViewClient() {
+                      @Nullable
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          String reqUrl = request.getUrl().toString();
+                          if (isAdBlockEnabled && AdBlocker.isAdHost(reqUrl)) {
+                              return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+                          }
+                          return super.shouldInterceptRequest(view, request);
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          injectDualPlayerAutoPlayJs(view);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 900);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 2200);
+                          if (primaryWv != null) {
+                              resumePrimaryPlayerIfNeeded(primaryWv);
+                          }
+                      }
+                  });
+                  dualWebView.setWebChromeClient(new WebChromeClient());
+
+                  dualWebViewContainer.addView(dualWebView,
+                          new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+                  dualMiniPlayerCard.setVisibility(View.VISIBLE);
+                  dualMiniPlayerCard.bringToFront();
+                  ensureGoldenButtonVisible();
+
+                  Toast.makeText(this, "🎬 تم تشغيل المشغل الثاني في نفس الصفحة", Toast.LENGTH_SHORT).show();
+                  dualWebView.loadUrl(playUrl);
+
+                  // متابعة استمرار المشغل الرئيسي أثناء تحميل المشغل الثاني
+                  if (primaryWv != null) {
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 600);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 1600);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 3000);
+                  }
+              }
+
+              private void protectPrimaryPlayerFromPausing(WebView wv) {
+                  String js = "javascript:(function(){" +
+                          "try{" +
+                          "  Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
+                          "  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
+                          "}catch(e){}" +
+                          "var vids=document.querySelectorAll('video,audio');" +
+                          "for(var i=0;i<vids.length;i++){" +
+                          "  var v=vids[i];" +
+                          "  if(!v.paused){" +
+                          "    v._novaKeepPlaying=true;" +
+                          "    v._novaUserPaused=false;" +
+                          "    if(!v._novaDualGuard){" +
+                          "      v._novaDualGuard=true;" +
+                          "      v.addEventListener('pointerdown',function(){this._novaUserPaused=true;this._novaKeepPlaying=false;},{passive:true});" +
+                          "      v.addEventListener('touchstart',function(){this._novaUserPaused=true;this._novaKeepPlaying=false;},{passive:true});" +
+                          "      v.addEventListener('play',function(){this._novaUserPaused=false;this._novaKeepPlaying=true;});" +
+                          "      v.addEventListener('pause',function(){" +
+                          "        if(this._novaKeepPlaying && !this._novaUserPaused){" +
+                          "          var self=this;" +
+                          "          setTimeout(function(){if(self._novaKeepPlaying && !self._novaUserPaused){self.play().catch(function(){});}},120);" +
+                          "        }" +
+                          "      });" +
+                          "    }" +
+                          "  }" +
+                          "}" +
+                          "})()";
+                  wv.evaluateJavascript(js, null);
+              }
+
+              private void resumePrimaryPlayerIfNeeded(WebView wv) {
+                  String js = "javascript:(function(){" +
+                          "var vids=document.querySelectorAll('video');" +
+                          "for(var i=0;i<vids.length;i++){" +
+                          "  var v=vids[i];" +
+                          "  if(v._novaKeepPlaying && !v._novaUserPaused && v.paused){" +
+                          "    v.play().catch(function(){});" +
+                          "  }" +
+                          "}" +
+                          "})()";
+                  wv.evaluateJavascript(js, null);
+              }
+
+              private void injectDualPlayerAutoPlayJs(WebView wv) {
+                  String js = "javascript:(function(){" +
+                          "try{" +
+                          "  Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
+                          "  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
+                          "}catch(e){}" +
+                          "var vids=document.querySelectorAll('video');" +
+                          "for(var i=0;i<vids.length;i++){" +
+                          "  var v=vids[i];" +
+                          "  v.setAttribute('playsinline','true');" +
+                          "  v.setAttribute('webkit-playsinline','true');" +
+                          "  v.muted=" + isDualPlayerMuted + ";" +
+                          "  if(v.paused){v.play().catch(function(){});}" +
+                          "}" +
+                          "var playBtns=document.querySelectorAll('.ytp-large-play-button,.vjs-big-play-button,.plyr__control--overlaid,[aria-label*=\"Play\"],[aria-label*=\"تشغيل\"]');" +
+                          "for(var p=0;p<playBtns.length;p++){try{playBtns[p].click();}catch(e){}}" +
+                          "var unmuteBtn=document.querySelector('.ytp-unmute,button[aria-label*=\"إلغاء كتم\"],button[aria-label*=\"Unmute\"]');" +
+                          "if(unmuteBtn && !" + isDualPlayerMuted + "){try{unmuteBtn.click();}catch(e){}}" +
+                          "})()";
+                  wv.evaluateJavascript(js, null);
+              }
+
+              private void closeDualMiniPlayer() {
+                  currentDualVideoUrl = "";
+                  if (dualWebView != null) {
+                      dualWebView.stopLoading();
+                      if (dualWebViewContainer != null) dualWebViewContainer.removeAllViews();
+                      dualWebView.destroy();
+                      dualWebView = null;
+                  }
+                  if (dualMiniPlayerCard != null) {
+                      dualMiniPlayerCard.setVisibility(View.GONE);
+                  }
               }
 
               private void applyClampedFabPosition(float targetX, float targetY, boolean updateRatio) {
@@ -5248,6 +5578,11 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public void onLongPressVideoUrl(final String videoUrl, final String videoTitle) {
+                      runOnUiThread(() -> openDualMiniPlayer(videoUrl, videoTitle));
+                  }
+
+                  @JavascriptInterface
                   public void onPlayerStreamingDataCaptured(final String videoId, final String playerJson) {
                       if (videoId == null || videoId.isEmpty() || playerJson == null || playerJson.isEmpty()) return;
                       try {
@@ -5465,6 +5800,76 @@ jobs:
                           "  if(window.MutationObserver && document.body){" +
                           "    new MutationObserver(function(){triggerScan(1200);}).observe(document.body,{childList:true,subtree:true});" +
                           "  }" +
+                          "}" +
+                          "if(!window._novaDualHoldDetector){" +
+                          "  window._novaDualHoldDetector=true;" +
+                          "  var holdTimer=null;" +
+                          "  var startX=0, startY=0;" +
+                          "  window._novaBlockNextClick=false;" +
+                          "  function findUniversalMediaTarget(el){" +
+                          "    if(!el) return null;" +
+                          "    var tag=(el.tagName||'').toUpperCase();" +
+                          "    if(tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT') return null;" +
+                          "    var directFrame=el.closest('iframe[src]');" +
+                          "    if(directFrame && directFrame.src && directFrame.src.indexOf('http')===0){" +
+                          "      return {url:directFrame.src, title:document.title||'مشغل 2'};" +
+                          "    }" +
+                          "    var a=el.closest('a[href]');" +
+                          "    if(!a){" +
+                          "      var card=el.closest('ytm-compact-video-renderer,ytm-video-with-context-renderer,ytm-rich-item-renderer,ytm-reel-item-renderer,ytd-compact-video-renderer,ytd-video-renderer,ytd-rich-item-renderer,article,li,[class*=\"card\"],[class*=\"item\"],[class*=\"video\"],[class*=\"post\"],[class*=\"thumb\"]');" +
+                          "      if(card) a=card.querySelector('a[href^=\"http\"]');" +
+                          "    }" +
+                          "    if(a && a.href && a.href.indexOf('http')===0){" +
+                          "      var u=a.href;" +
+                          "      if(u.indexOf('#')===u.length-1) return null;" +
+                          "      var box=a.closest('ytm-compact-video-renderer,ytm-video-with-context-renderer,ytm-rich-item-renderer,ytm-reel-item-renderer,ytd-compact-video-renderer,ytd-video-renderer,article,li,div')||a;" +
+                          "      var tEl=box.querySelector('h1,h2,h3,h4,#video-title,.media-item-headline,.title,[role=\"heading\"]');" +
+                          "      var title=(tEl?tEl.innerText:(a.getAttribute('aria-label')||a.title||a.innerText||document.title||'')).trim().replace(/\\s+/g,' ');" +
+                          "      return {url:u, title:title};" +
+                          "    }" +
+                          "    var directVid=el.closest('video');" +
+                          "    if(directVid){" +
+                          "      var vSrc=directVid.currentSrc||directVid.src||'';" +
+                          "      if(vSrc && vSrc.indexOf('http')===0 && vSrc.indexOf('blob:')!==0){" +
+                          "        return {url:vSrc, title:document.title||'فيديو'};" +
+                          "      }" +
+                          "      return {url:location.href, title:document.title||'مشغل 2'};" +
+                          "    }" +
+                          "    return null;" +
+                          "  }" +
+                          "  document.addEventListener('touchstart',function(e){" +
+                          "    clearTimeout(holdTimer);" +
+                          "    if(!e.touches || e.touches.length!==1) return;" +
+                          "    var info=findUniversalMediaTarget(e.target);" +
+                          "    if(!info) return;" +
+                          "    startX=e.touches[0].clientX;" +
+                          "    startY=e.touches[0].clientY;" +
+                          "    holdTimer=setTimeout(function(){" +
+                          "      window._novaBlockNextClick=true;" +
+                          "      setTimeout(function(){window._novaBlockNextClick=false;},1000);" +
+                          "      if(window.NovaBridge && NovaBridge.onLongPressVideoUrl){" +
+                          "        NovaBridge.onLongPressVideoUrl(info.url, info.title);" +
+                          "      }" +
+                          "    },1200);" +
+                          "  },{passive:true,capture:true});" +
+                          "  document.addEventListener('touchmove',function(e){" +
+                          "    if(!holdTimer || !e.touches || e.touches.length!==1) return;" +
+                          "    if(Math.abs(e.touches[0].clientX-startX)>14 || Math.abs(e.touches[0].clientY-startY)>14){" +
+                          "      clearTimeout(holdTimer); holdTimer=null;" +
+                          "    }" +
+                          "  },{passive:true,capture:true});" +
+                          "  document.addEventListener('touchend',function(){clearTimeout(holdTimer);holdTimer=null;},{passive:true,capture:true});" +
+                          "  document.addEventListener('touchcancel',function(){clearTimeout(holdTimer);holdTimer=null;},{passive:true,capture:true});" +
+                          "  document.addEventListener('contextmenu',function(e){" +
+                          "    if(window._novaBlockNextClick){e.preventDefault();e.stopPropagation();}" +
+                          "  },true);" +
+                          "  document.addEventListener('click',function(e){" +
+                          "    if(window._novaBlockNextClick){" +
+                          "      window._novaBlockNextClick=false;" +
+                          "      e.preventDefault();" +
+                          "      e.stopPropagation();" +
+                          "    }" +
+                          "  },true);" +
                           "}" +
                           "}catch(e){}" +
                           "})()";
@@ -5959,6 +6364,22 @@ jobs:
                       }
                   });
 
+                  wv.setOnLongClickListener(v -> {
+                      WebView.HitTestResult hit = ((WebView) v).getHitTestResult();
+                      if (hit != null && hit.getExtra() != null) {
+                          int type = hit.getType();
+                          String extra = hit.getExtra();
+                          if ((type == WebView.HitTestResult.SRC_ANCHOR_TYPE
+                                  || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                                  || type == WebView.HitTestResult.ANCHOR_TYPE)
+                                  && (extra.startsWith("http://") || extra.startsWith("https://"))) {
+                              openDualMiniPlayer(extra, "");
+                              return true;
+                          }
+                      }
+                      return false;
+                  });
+
                   wv.setDownloadListener((dlUrl, userAgent, contentDisposition, mimetype, contentLength) -> {
                       String name = URLUtil.guessFileName(dlUrl, contentDisposition, mimetype);
                       String ext = MimeTypeMap.getFileExtensionFromUrl(name);
@@ -6159,6 +6580,7 @@ jobs:
                   String[] items = {
                           "✨ ملتقط الوسائط الذكي 1DM+ (كل عناصر الصفحة)",
                           "⬇️ التحميل المباشر (الفيديو المشاهَد الآن)",
+                          "🎬 فتح الصفحة الحالية في المشغل الثاني المزدوج",
                           "🚀 أوضاع السرعة (الخط الساخن / العادي / الاقتصادي)",
                           darkOn ? "☀️ إيقاف الوضع الليلي للمواقع" : "🌙 تفعيل الوضع الليلي للمواقع (Force Dark)",
                           popupOn ? "🛡️ حاجب النوافذ المنبثقة: مفعّل (" + AdBlocker.POPUP_BLOCKED_COUNTER.get() + ")" : "🛡️ تفعيل حاجب النوافذ المنبثقة",
@@ -6181,38 +6603,43 @@ jobs:
                                   case 1:
                                       openDirectWatchedMediaDownload();
                                       break;
-                                  case 2: showSpeedModeSelectorDialog(); break;
-                                  case 3:
+                                  case 2:
+                                      if (wv != null && wv.getUrl() != null) {
+                                          openDualMiniPlayer(wv.getUrl(), wv.getTitle() != null ? wv.getTitle() : "مشغل 2");
+                                      }
+                                      break;
+                                  case 3: showSpeedModeSelectorDialog(); break;
+                                  case 4:
                                       ProxyHelper.setForceDarkWebEnabled(this, !darkOn);
                                       if (wv != null) {
                                           if (!darkOn) injectForceDarkCssJs(wv);
                                           else wv.reload();
                                       }
                                       break;
-                                  case 4:
+                                  case 5:
                                       ProxyHelper.setPopupBlockEnabled(this, !popupOn);
                                       Toast.makeText(this, !popupOn ? "تم تفعيل حاجب النوافذ المنبثقة" : "تم إيقاف حاجب النوافذ", Toast.LENGTH_SHORT).show();
                                       break;
-                                  case 5: if (wv != null) wv.reload(); break;
-                                  case 6:
+                                  case 6: if (wv != null) wv.reload(); break;
+                                  case 7:
                                       if (wv != null && wv.getUrl() != null) {
                                           db.addBookmark(wv.getTitle() != null ? wv.getTitle() : wv.getUrl(), wv.getUrl());
                                           Toast.makeText(this, "تم الحفظ في المفضلة", Toast.LENGTH_SHORT).show();
                                       }
                                       break;
-                                  case 7: showBookmarksDialog(); break;
-                                  case 8:
+                                  case 8: showBookmarksDialog(); break;
+                                  case 9:
                                       findBar.setVisibility(View.VISIBLE);
                                       etFindQuery.requestFocus();
                                       break;
-                                  case 9:
+                                  case 10:
                                       isDesktopMode = !isDesktopMode;
                                       if (wv != null) {
                                           applyUserAgent(wv.getSettings());
                                           wv.reload();
                                       }
                                       break;
-                                  case 10:
+                                  case 11:
                                       if (wv != null) {
                                           wv.clearCache(true);
                                           wv.clearHistory();
@@ -6760,6 +7187,12 @@ jobs:
                   super.onPause();
                   mainHandler.removeCallbacks(liveNetSpeedRunnable);
                   unregisterReceiver(unifiedReceiver);
+              }
+
+              @Override
+              protected void onDestroy() {
+                  closeDualMiniPlayer();
+                  super.onDestroy();
               }
 
               private void requestAppPermissions() {
