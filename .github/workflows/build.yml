@@ -1507,23 +1507,32 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
               xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:id="@+id/cardSmartMedia"
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:layout_marginBottom="10dp"
+              android:layout_marginBottom="8dp"
               app:cardBackgroundColor="@color/bg_card"
-              app:cardCornerRadius="12dp"
-              app:cardElevation="3dp">
+              app:cardCornerRadius="10dp"
+              app:cardElevation="2dp">
 
               <LinearLayout
+                  android:id="@+id/rowSmartMediaRoot"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
                   android:gravity="center_vertical"
                   android:orientation="horizontal"
-                  android:padding="10dp">
+                  android:padding="8dp">
+
+                  <CheckBox
+                      android:id="@+id/cbMediaSelect"
+                      android:layout_width="32dp"
+                      android:layout_height="32dp"
+                      android:layout_marginEnd="4dp"
+                      android:buttonTint="@color/accent_gold" />
 
                   <FrameLayout
-                      android:layout_width="102dp"
-                      android:layout_height="72dp"
+                      android:layout_width="90dp"
+                      android:layout_height="64dp"
                       android:background="@color/bg_primary">
 
                       <ImageView
@@ -1539,18 +1548,18 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_gravity="bottom|start"
                           android:background="#CC121619"
-                          android:paddingHorizontal="6dp"
-                          android:paddingVertical="2dp"
+                          android:paddingHorizontal="5dp"
+                          android:paddingVertical="1dp"
                           android:text="🎬 فيديو"
                           android:textColor="@color/accent_gold"
-                          android:textSize="9sp"
+                          android:textSize="8.5sp"
                           android:textStyle="bold" />
                   </FrameLayout>
 
                   <LinearLayout
                       android:layout_width="0dp"
                       android:layout_height="wrap_content"
-                      android:layout_marginHorizontal="10dp"
+                      android:layout_marginHorizontal="8dp"
                       android:layout_weight="1"
                       android:orientation="vertical">
 
@@ -1562,30 +1571,30 @@ jobs:
                           android:maxLines="2"
                           android:text="اسم الفيديو"
                           android:textColor="@color/text_primary"
-                          android:textSize="11.5sp"
+                          android:textSize="11sp"
                           android:textStyle="bold" />
 
                       <TextView
                           android:id="@+id/tvSmartMeta"
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
-                          android:layout_marginTop="4dp"
+                          android:layout_marginTop="3dp"
                           android:singleLine="true"
                           android:text="الحجم: جاري الحساب..."
                           android:textColor="@color/accent_teal"
-                          android:textSize="9.5sp" />
+                          android:textSize="9sp" />
                   </LinearLayout>
 
                   <TextView
                       android:id="@+id/btnChooseFormat"
                       android:layout_width="wrap_content"
-                      android:layout_height="34dp"
+                      android:layout_height="30dp"
                       android:background="@drawable/bg_pill_badge"
                       android:gravity="center"
-                      android:paddingHorizontal="10dp"
-                      android:text="الصيغ ⬇️"
+                      android:paddingHorizontal="8dp"
+                      android:text="تحميل ⬇️"
                       android:textColor="@color/accent_gold"
-                      android:textSize="9.5sp"
+                      android:textSize="9sp"
                       android:textStyle="bold" />
               </LinearLayout>
           </androidx.cardview.widget.CardView>
@@ -2148,11 +2157,11 @@ jobs:
                   return "";
               }
 
-              // إزالة معاملات التقطيع (range / rn / rbuf) من روابط googlevideo للحصول على الملف الكامل
+              // إزالة معاملات التقطيع (range / rn / rbuf / ump / srfvp / alr) من روابط googlevideo
               public static String cleanStreamUrl(String url) {
                   if (url == null) return "";
                   if (url.contains("googlevideo.com/videoplayback")) {
-                      String cleaned = url.replaceAll("([?&])(range|rn|rbuf|ump|srfvp)=[^&]*", "$1");
+                      String cleaned = url.replaceAll("([?&])(range|rn|rbuf|ump|srfvp|alr|cmo)=[^&]*", "$1");
                       cleaned = cleaned.replace("?&", "?").replaceAll("&&+", "&");
                       if (cleaned.endsWith("?") || cleaned.endsWith("&")) {
                           cleaned = cleaned.substring(0, cleaned.length() - 1);
@@ -2395,6 +2404,259 @@ jobs:
                   if (cm == null) return true;
                   NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
                   return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/novabrowser/app/utils/YouTubeStreamResolver.java
+          package com.novabrowser.app.utils;
+
+          import android.net.Uri;
+          import java.io.BufferedReader;
+          import java.io.InputStream;
+          import java.io.InputStreamReader;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.LinkedHashMap;
+          import java.util.Map;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          public class YouTubeStreamResolver {
+              public static class ResolvedStreams {
+                  public String title = "";
+                  public String bestProgressiveUrl = "";
+                  public String url1080p = "";
+                  public String url720p = "";
+                  public String url480p = "";
+                  public String url360p = "";
+                  public String audioUrl = "";
+                  public final Map<String, String> allByQuality = new LinkedHashMap<>();
+
+                  public boolean hasAnyVideo() {
+                      return !bestProgressiveUrl.isEmpty() || !url720p.isEmpty()
+                              || !url480p.isEmpty() || !url360p.isEmpty() || !url1080p.isEmpty();
+                  }
+
+                  public String pickForQualityIndex(int which) {
+                      // 0: 1080p, 1: 720p, 2: 480p, 3: 360p, 4: MP3, 5: M4A
+                      if (which == 4 || which == 5) {
+                          if (!audioUrl.isEmpty()) return audioUrl;
+                          if (!bestProgressiveUrl.isEmpty()) return bestProgressiveUrl;
+                      }
+                      if (which == 0) {
+                          if (!url1080p.isEmpty()) return url1080p;
+                          if (!url720p.isEmpty()) return url720p;
+                          if (!bestProgressiveUrl.isEmpty()) return bestProgressiveUrl;
+                      }
+                      if (which == 1) {
+                          if (!url720p.isEmpty()) return url720p;
+                          if (!bestProgressiveUrl.isEmpty()) return bestProgressiveUrl;
+                          if (!url480p.isEmpty()) return url480p;
+                          if (!url360p.isEmpty()) return url360p;
+                      }
+                      if (which == 2) {
+                          if (!url480p.isEmpty()) return url480p;
+                          if (!bestProgressiveUrl.isEmpty()) return bestProgressiveUrl;
+                          if (!url360p.isEmpty()) return url360p;
+                      }
+                      if (which == 3) {
+                          if (!url360p.isEmpty()) return url360p;
+                          if (!bestProgressiveUrl.isEmpty()) return bestProgressiveUrl;
+                      }
+                      if (!bestProgressiveUrl.isEmpty()) return bestProgressiveUrl;
+                      if (!url720p.isEmpty()) return url720p;
+                      if (!url480p.isEmpty()) return url480p;
+                      if (!url360p.isEmpty()) return url360p;
+                      if (!url1080p.isEmpty()) return url1080p;
+                      return audioUrl;
+                  }
+              }
+
+              public static String getMatchingUserAgentForUrl(String url) {
+                  if (url == null) {
+                      return "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36";
+                  }
+                  if (url.contains("c=IOS")) {
+                      return "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X)";
+                  }
+                  if (url.contains("c=ANDROID_VR")) {
+                      return "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip";
+                  }
+                  if (url.contains("c=ANDROID")) {
+                      return "com.google.android.youtube/19.29.37 (Linux; U; Android 14; en_US) gzip";
+                  }
+                  return "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36";
+              }
+
+              public static ResolvedStreams resolveVideoStreams(String videoId, String cookies) {
+                  ResolvedStreams out = new ResolvedStreams();
+                  if (videoId == null || videoId.trim().isEmpty()) return out;
+
+                  String[][] clients = new String[][]{
+                          {"IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X)", "iPhone", "17.5.1"},
+                          {"ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip", "Android", "12L"},
+                          {"ANDROID", "19.29.37", "com.google.android.youtube/19.29.37 (Linux; U; Android 14; en_US) gzip", "Android", "14"},
+                          {"TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36", "Tizen", "6.5"}
+                  };
+
+                  for (String[] c : clients) {
+                      try {
+                          ResolvedStreams candidate = queryInnerTubePlayer(videoId, c[0], c[1], c[2], c[3], c[4], cookies);
+                          if (candidate != null && (candidate.hasAnyVideo() || !candidate.audioUrl.isEmpty())) {
+                              return candidate;
+                          }
+                      } catch (Exception ignored) {}
+                  }
+                  return out;
+              }
+
+              private static ResolvedStreams queryInnerTubePlayer(
+                      String videoId, String clientName, String clientVersion,
+                      String userAgent, String osName, String osVersion, String cookies) throws Exception {
+
+                  URL endpoint = new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false");
+                  HttpURLConnection conn = (HttpURLConnection) endpoint.openConnection();
+                  conn.setRequestMethod("POST");
+                  conn.setConnectTimeout(12000);
+                  conn.setReadTimeout(15000);
+                  conn.setDoOutput(true);
+                  conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                  conn.setRequestProperty("User-Agent", userAgent);
+                  conn.setRequestProperty("Origin", "https://www.youtube.com");
+                  conn.setRequestProperty("X-YouTube-Client-Version", clientVersion);
+                  if (cookies != null && !cookies.isEmpty()) {
+                      conn.setRequestProperty("Cookie", cookies);
+                  }
+
+                  JSONObject clientObj = new JSONObject();
+                  clientObj.put("clientName", clientName);
+                  clientObj.put("clientVersion", clientVersion);
+                  clientObj.put("osName", osName);
+                  clientObj.put("osVersion", osVersion);
+                  clientObj.put("hl", "ar");
+                  clientObj.put("gl", "YE");
+                  if ("IOS".equals(clientName)) {
+                      clientObj.put("deviceMake", "Apple");
+                      clientObj.put("deviceModel", "iPhone16,2");
+                  } else if ("ANDROID_VR".equals(clientName)) {
+                      clientObj.put("deviceMake", "Oculus");
+                      clientObj.put("deviceModel", "Quest 3");
+                      clientObj.put("androidSdkVersion", 32);
+                  } else if ("ANDROID".equals(clientName)) {
+                      clientObj.put("androidSdkVersion", 34);
+                  }
+
+                  JSONObject contextObj = new JSONObject();
+                  contextObj.put("client", clientObj);
+                  if ("TVHTML5_SIMPLY_EMBEDDED_PLAYER".equals(clientName)) {
+                      JSONObject tp = new JSONObject();
+                      tp.put("embedUrl", "https://www.youtube.com/");
+                      contextObj.put("thirdParty", tp);
+                  }
+
+                  JSONObject payload = new JSONObject();
+                  payload.put("videoId", videoId);
+                  payload.put("context", contextObj);
+                  payload.put("contentCheckOk", true);
+                  payload.put("racyCheckOk", true);
+
+                  byte[] bodyBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+                  try (OutputStream os = conn.getOutputStream()) {
+                      os.write(bodyBytes);
+                  }
+
+                  int code = conn.getResponseCode();
+                  InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                  if (is == null) return null;
+
+                  StringBuilder sb = new StringBuilder();
+                  try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                      String line;
+                      while ((line = br.readLine()) != null) {
+                          sb.append(line);
+                      }
+                  }
+                  conn.disconnect();
+
+                  JSONObject json = new JSONObject(sb.toString());
+                  ResolvedStreams res = new ResolvedStreams();
+                  JSONObject details = json.optJSONObject("videoDetails");
+                  if (details != null) {
+                      res.title = details.optString("title", "");
+                  }
+
+                  JSONObject streaming = json.optJSONObject("streamingData");
+                  if (streaming == null) return null;
+
+                  // 1. Progressive formats (صوت + فيديو مدمجان في ملف MP4 واحد)
+                  JSONArray formats = streaming.optJSONArray("formats");
+                  if (formats != null) {
+                      for (int i = 0; i < formats.length(); i++) {
+                          JSONObject f = formats.optJSONObject(i);
+                          if (f == null) continue;
+                          String rawUrl = f.optString("url", "");
+                          if (rawUrl.isEmpty() || !rawUrl.startsWith("http")) continue;
+                          String cleanUrl = AdBlocker.cleanStreamUrl(rawUrl);
+                          int height = f.optInt("height", 0);
+                          int itag = f.optInt("itag", 0);
+
+                          if (itag == 22 || height >= 720) {
+                              res.url720p = cleanUrl;
+                              res.bestProgressiveUrl = cleanUrl;
+                              res.allByQuality.put("720p", cleanUrl);
+                          } else if (itag == 18 || height >= 360) {
+                              res.url360p = cleanUrl;
+                              if (res.bestProgressiveUrl.isEmpty()) res.bestProgressiveUrl = cleanUrl;
+                              res.allByQuality.put("360p", cleanUrl);
+                          } else if (res.bestProgressiveUrl.isEmpty()) {
+                              res.bestProgressiveUrl = cleanUrl;
+                          }
+                      }
+                  }
+
+                  // 2. Adaptive formats (1080p / 720p / 480p / 360p + M4A Audio)
+                  JSONArray adaptive = streaming.optJSONArray("adaptiveFormats");
+                  if (adaptive != null) {
+                      for (int i = 0; i < adaptive.length(); i++) {
+                          JSONObject f = adaptive.optJSONObject(i);
+                          if (f == null) continue;
+                          String rawUrl = f.optString("url", "");
+                          if (rawUrl.isEmpty() || !rawUrl.startsWith("http")) continue;
+                          String cleanUrl = AdBlocker.cleanStreamUrl(rawUrl);
+                          String mime = f.optString("mimeType", "").toLowerCase();
+                          int height = f.optInt("height", 0);
+                          int itag = f.optInt("itag", 0);
+
+                          if (mime.startsWith("audio/")) {
+                              if (res.audioUrl.isEmpty() || mime.contains("mp4") || itag == 140) {
+                                  res.audioUrl = cleanUrl;
+                                  res.allByQuality.put("audio", cleanUrl);
+                              }
+                          } else if (mime.contains("video/mp4") || itag == 137 || itag == 136 || itag == 135 || itag == 134) {
+                              if (height >= 1080 && res.url1080p.isEmpty()) {
+                                  res.url1080p = cleanUrl;
+                                  res.allByQuality.put("1080p", cleanUrl);
+                              } else if (height >= 720 && res.url720p.isEmpty()) {
+                                  res.url720p = cleanUrl;
+                                  res.allByQuality.put("720p", cleanUrl);
+                              } else if (height >= 480 && res.url480p.isEmpty()) {
+                                  res.url480p = cleanUrl;
+                                  res.allByQuality.put("480p", cleanUrl);
+                              } else if (height >= 360 && res.url360p.isEmpty()) {
+                                  res.url360p = cleanUrl;
+                                  res.allByQuality.put("360p", cleanUrl);
+                              }
+                          }
+                      }
+                  }
+
+                  if (!res.bestProgressiveUrl.isEmpty()) {
+                      res.allByQuality.put("best", res.bestProgressiveUrl);
+                  }
+                  return res;
               }
           }
           EOF
@@ -2734,7 +2996,7 @@ jobs:
                   conn.setConnectTimeout(15000);
                   conn.setReadTimeout(20000);
                   conn.setInstanceFollowRedirects(true);
-                  conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36");
+                  conn.setRequestProperty("User-Agent", com.novabrowser.app.utils.YouTubeStreamResolver.getMatchingUserAgentForUrl(task.url));
                   if (ProxyHelper.getSpeedMode(this) == ProxyHelper.SPEED_MODE_HOT) {
                       conn.setRequestProperty("Connection", "keep-alive");
                   }
@@ -2758,6 +3020,24 @@ jobs:
                           }
                           if (ProxyHelper.isWifiOnly(this) && !ProxyHelper.isOnWifi(this)) {
                               throw new IllegalStateException("بانتظار اتصال Wi-Fi (وضع توفير البيانات مفعّل)");
+                          }
+
+                          // إذا كان الرابط صفحة يوتيوب مباشرة، استخرج رابط البث الحقيقي في الخلفية تلقائياً
+                          if (com.novabrowser.app.utils.AdBlocker.isYouTubeWatchUrl(task.url)) {
+                              String vid = com.novabrowser.app.utils.AdBlocker.extractYouTubeVideoId(task.url);
+                              com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
+                                      com.novabrowser.app.utils.YouTubeStreamResolver.resolveVideoStreams(vid, task.cookie);
+                              String lowerFn = (task.fileName != null) ? task.fileName.toLowerCase(java.util.Locale.ROOT) : "";
+                              int qIdx = 1;
+                              if (lowerFn.contains("_1080p")) qIdx = 0;
+                              else if (lowerFn.contains("_480p")) qIdx = 2;
+                              else if (lowerFn.contains("_360p")) qIdx = 3;
+                              else if (lowerFn.endsWith(".mp3") || lowerFn.endsWith(".m4a")) qIdx = 4;
+                              String resolved = rs.pickForQualityIndex(qIdx);
+                              if (!resolved.isEmpty()) {
+                                  task.url = resolved;
+                                  db.updateTask(task);
+                              }
                           }
 
                           HttpURLConnection probe = openConnection(task);
@@ -3140,10 +3420,12 @@ jobs:
           public class SmartMediaAdapter extends RecyclerView.Adapter<SmartMediaAdapter.ViewHolder> {
               public interface OnMediaSelectListener {
                   void onSelectMedia(MediaItem item);
+                  void onSelectionChanged(int selectedCount, int totalCount);
               }
 
               private final List<MediaItem> items;
               private final OnMediaSelectListener listener;
+              private final java.util.Set<String> selectedUrls = new java.util.LinkedHashSet<>();
               private static final LruCache<String, Bitmap> THUMB_CACHE = new LruCache<>(40);
               private static final ConcurrentHashMap<String, String> SIZE_CACHE = new ConcurrentHashMap<>();
               private static final ExecutorService IO_POOL = Executors.newFixedThreadPool(4);
@@ -3152,6 +3434,54 @@ jobs:
               public SmartMediaAdapter(List<MediaItem> items, OnMediaSelectListener listener) {
                   this.items = items;
                   this.listener = listener;
+              }
+
+              public void selectAll() {
+                  for (MediaItem m : items) {
+                      selectedUrls.add(m.url);
+                  }
+                  notifyDataSetChanged();
+                  listener.onSelectionChanged(getSelectedCount(), items.size());
+              }
+
+              public void clearSelection() {
+                  selectedUrls.clear();
+                  notifyDataSetChanged();
+                  listener.onSelectionChanged(0, items.size());
+              }
+
+              public boolean isAllSelected() {
+                  if (items.isEmpty()) return false;
+                  for (MediaItem m : items) {
+                      if (!selectedUrls.contains(m.url)) return false;
+                  }
+                  return true;
+              }
+
+              public int getSelectedCount() {
+                  int count = 0;
+                  for (MediaItem m : items) {
+                      if (selectedUrls.contains(m.url)) count++;
+                  }
+                  return count;
+              }
+
+              public java.util.List<MediaItem> getSelectedItems() {
+                  java.util.List<MediaItem> res = new java.util.ArrayList<>();
+                  for (MediaItem m : items) {
+                      if (selectedUrls.contains(m.url)) res.add(m);
+                  }
+                  return res;
+              }
+
+              private void toggleItemSelection(MediaItem item) {
+                  if (selectedUrls.contains(item.url)) {
+                      selectedUrls.remove(item.url);
+                  } else {
+                      selectedUrls.add(item.url);
+                  }
+                  notifyDataSetChanged();
+                  listener.onSelectionChanged(getSelectedCount(), items.size());
               }
 
               @NonNull
@@ -3245,7 +3575,35 @@ jobs:
                       }
                   }
 
-                  h.itemView.setOnClickListener(v -> listener.onSelectMedia(item));
+                  boolean isChecked = selectedUrls.contains(item.url);
+                  h.cbMediaSelect.setOnCheckedChangeListener(null);
+                  h.cbMediaSelect.setChecked(isChecked);
+                  h.rowSmartMediaRoot.setBackgroundColor(isChecked
+                          ? android.graphics.Color.parseColor("#2A3644")
+                          : android.graphics.Color.TRANSPARENT);
+
+                  h.cbMediaSelect.setOnCheckedChangeListener((btn, checked) -> {
+                      if (checked) selectedUrls.add(item.url);
+                      else selectedUrls.remove(item.url);
+                      h.rowSmartMediaRoot.setBackgroundColor(checked
+                              ? android.graphics.Color.parseColor("#2A3644")
+                              : android.graphics.Color.TRANSPARENT);
+                      listener.onSelectionChanged(getSelectedCount(), items.size());
+                  });
+
+                  h.itemView.setOnLongClickListener(v -> {
+                      toggleItemSelection(item);
+                      return true;
+                  });
+
+                  h.itemView.setOnClickListener(v -> {
+                      if (getSelectedCount() > 0) {
+                          toggleItemSelection(item);
+                      } else {
+                          listener.onSelectMedia(item);
+                      }
+                  });
+
                   h.btnChooseFormat.setOnClickListener(v -> listener.onSelectMedia(item));
               }
 
@@ -3255,11 +3613,15 @@ jobs:
               }
 
               static class ViewHolder extends RecyclerView.ViewHolder {
+                  android.widget.CheckBox cbMediaSelect;
+                  android.view.View rowSmartMediaRoot;
                   ImageView ivMediaThumb;
                   TextView tvMediaTypeTag, tvSmartTitle, tvSmartMeta, btnChooseFormat;
 
                   ViewHolder(@NonNull View itemView) {
                       super(itemView);
+                      cbMediaSelect = itemView.findViewById(R.id.cbMediaSelect);
+                      rowSmartMediaRoot = itemView.findViewById(R.id.rowSmartMediaRoot);
                       ivMediaThumb = itemView.findViewById(R.id.ivMediaThumb);
                       tvMediaTypeTag = itemView.findViewById(R.id.tvMediaTypeTag);
                       tvSmartTitle = itemView.findViewById(R.id.tvSmartTitle);
@@ -4062,7 +4424,7 @@ jobs:
                           .show();
               }
 
-              // ==================== 1. التحميل الذكي (ملتقط 1DM+ لكل عناصر الصفحة) ====================
+              // ==================== 1. التحميل الذكي (ملتقط 1DM+ مع تحديد الكل والتحديد المخصص بالضغط المطول) ====================
               private void openSmartDownloadGallery() {
                   if (smartPageCatalog.isEmpty()) {
                       Toast.makeText(this, "جاري مسح الصفحة والتقاط الروابط... أعد الضغط بعد لحظة", Toast.LENGTH_SHORT).show();
@@ -4076,11 +4438,11 @@ jobs:
 
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setPadding(20, 16, 20, 12);
+                  root.setPadding(16, 12, 16, 8);
 
                   LinearLayout filterRow = new LinearLayout(this);
                   filterRow.setOrientation(LinearLayout.HORIZONTAL);
-                  filterRow.setPadding(0, 0, 0, 12);
+                  filterRow.setPadding(0, 0, 0, 8);
 
                   Button btnAll = createFilterChip("الكل (" + allItems.size() + ")");
                   Button btnVid = createFilterChip("🎬 فيديو");
@@ -4093,18 +4455,98 @@ jobs:
                   filterRow.addView(btnImgs);
                   root.addView(filterRow);
 
+                  // شريط تحديد الكل والتحديد المخصص بالضغط المطول
+                  LinearLayout selectionBar = new LinearLayout(this);
+                  selectionBar.setOrientation(LinearLayout.HORIZONTAL);
+                  selectionBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                  selectionBar.setPadding(4, 2, 4, 8);
+
+                  final Button btnSelectAll = new Button(this);
+                  btnSelectAll.setText("☑️ تحديد الكل (" + filteredItems.size() + ")");
+                  btnSelectAll.setTextSize(9.5f);
+                  btnSelectAll.setTextColor(Color.parseColor("#FBBF24"));
+                  btnSelectAll.setBackgroundColor(Color.parseColor("#181D21"));
+                  LinearLayout.LayoutParams selLp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT, 68);
+                  btnSelectAll.setLayoutParams(selLp);
+                  btnSelectAll.setPadding(18, 0, 18, 0);
+
+                  final TextView tvSelectionHint = new TextView(this);
+                  tvSelectionHint.setText("اضغط مطولاً للتحديد المخصص");
+                  tvSelectionHint.setTextColor(Color.parseColor("#94A3B8"));
+                  tvSelectionHint.setTextSize(9.5f);
+                  tvSelectionHint.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+                  LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                          0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                  tvSelectionHint.setLayoutParams(hintLp);
+
+                  selectionBar.addView(btnSelectAll);
+                  selectionBar.addView(tvSelectionHint);
+                  root.addView(selectionBar);
+
                   RecyclerView rv = new RecyclerView(this);
                   rv.setLayoutManager(new LinearLayoutManager(this));
                   root.addView(rv);
 
+                  final AlertDialog[] dialogHolder = new AlertDialog[1];
+
+                  final SmartMediaAdapter adapter = new SmartMediaAdapter(filteredItems, new SmartMediaAdapter.OnMediaSelectListener() {
+                      @Override
+                      public void onSelectMedia(MediaItem item) {
+                          if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                          showFormatAndQualityPicker(item);
+                      }
+
+                      @Override
+                      public void onSelectionChanged(int selectedCount, int totalCount) {
+                          if (selectedCount > 0) {
+                              btnSelectAll.setText(selectedCount == totalCount
+                                      ? "✖️ إلغاء الكل (" + selectedCount + ")"
+                                      : "☑️ تحديد الكل (" + selectedCount + "/" + totalCount + ")");
+                              tvSelectionHint.setText("تم تحديد " + selectedCount + " عنصر");
+                              tvSelectionHint.setTextColor(Color.parseColor("#22C55E"));
+                              if (dialogHolder[0] != null) {
+                                  Button posBtn = dialogHolder[0].getButton(AlertDialog.BUTTON_POSITIVE);
+                                  if (posBtn != null) posBtn.setText("⬇️ تحميل المحدد (" + selectedCount + ")");
+                              }
+                          } else {
+                              btnSelectAll.setText("☑️ تحديد الكل (" + totalCount + ")");
+                              tvSelectionHint.setText("اضغط مطولاً للتحديد المخصص");
+                              tvSelectionHint.setTextColor(Color.parseColor("#94A3B8"));
+                              if (dialogHolder[0] != null) {
+                                  Button posBtn = dialogHolder[0].getButton(AlertDialog.BUTTON_POSITIVE);
+                                  if (posBtn != null) posBtn.setText("⬇️ تحميل الكل (" + totalCount + ")");
+                              }
+                          }
+                      }
+                  });
+                  rv.setAdapter(adapter);
+
+                  btnSelectAll.setOnClickListener(v -> {
+                      if (adapter.isAllSelected()) {
+                          adapter.clearSelection();
+                      } else {
+                          adapter.selectAll();
+                      }
+                  });
+
                   AlertDialog galleryDialog = new AlertDialog.Builder(this)
                           .setTitle("✨ ملتقط الوسائط الذكي (1DM+ Grabber)")
                           .setView(root)
-                          .setPositiveButton("🚀 إرسال المعروض لـ 1DM+ الخارجي", (d, w) -> {
+                          .setPositiveButton("⬇️ تحميل الكل (" + filteredItems.size() + ")", (d, w) -> {
+                              List<MediaItem> targets = adapter.getSelectedCount() > 0
+                                      ? adapter.getSelectedItems()
+                                      : new ArrayList<>(filteredItems);
+                              startBatchSmartDownload(targets);
+                          })
+                          .setNeutralButton("🚀 1DM+ خارجي", (d, w) -> {
+                              List<MediaItem> targets = adapter.getSelectedCount() > 0
+                                      ? adapter.getSelectedItems()
+                                      : new ArrayList<>(filteredItems);
                               WebView wv = getCurrentWebView();
                               String ref = (wv != null) ? wv.getUrl() : "";
                               int sent = 0;
-                              for (MediaItem m : filteredItems) {
+                              for (MediaItem m : targets) {
                                   String u = (m.streamDownloadUrl != null && !m.streamDownloadUrl.isEmpty()) ? m.streamDownloadUrl : m.url;
                                   if (u.startsWith("http")) {
                                       forwardToExternal1DM(u, m.title + "." + m.extension, CookieManager.getInstance().getCookie(u), ref);
@@ -4116,34 +4558,100 @@ jobs:
                           .setNegativeButton("إغلاق", null)
                           .create();
 
-                  final SmartMediaAdapter adapter = new SmartMediaAdapter(filteredItems, item -> {
-                      galleryDialog.dismiss();
-                      showFormatAndQualityPicker(item);
-                  });
-                  rv.setAdapter(adapter);
+                  dialogHolder[0] = galleryDialog;
 
                   btnAll.setOnClickListener(v -> {
                       filteredItems.clear();
                       filteredItems.addAll(allItems);
-                      adapter.notifyDataSetChanged();
+                      adapter.clearSelection();
                   });
                   btnVid.setOnClickListener(v -> {
                       filteredItems.clear();
                       for (MediaItem m : allItems) if ("video".equals(m.category)) filteredItems.add(m);
-                      adapter.notifyDataSetChanged();
+                      adapter.clearSelection();
                   });
                   btnFiles.setOnClickListener(v -> {
                       filteredItems.clear();
                       for (MediaItem m : allItems) if ("file".equals(m.category)) filteredItems.add(m);
-                      adapter.notifyDataSetChanged();
+                      adapter.clearSelection();
                   });
                   btnImgs.setOnClickListener(v -> {
                       filteredItems.clear();
                       for (MediaItem m : allItems) if ("image".equals(m.category)) filteredItems.add(m);
-                      adapter.notifyDataSetChanged();
+                      adapter.clearSelection();
                   });
 
                   galleryDialog.show();
+              }
+
+              private void startBatchSmartDownload(final List<MediaItem> targets) {
+                  if (targets == null || targets.isEmpty()) return;
+                  boolean hasVideos = false;
+                  for (MediaItem m : targets) {
+                      if (m.isVideo) { hasVideos = true; break; }
+                  }
+
+                  if (!hasVideos) {
+                      enqueueBatchItemsWithQuality(targets, 1);
+                      return;
+                  }
+
+                  String[] batchQualities = {
+                          "🎬 720p HD (MP4) — جودة عالية للجميع",
+                          "🎬 480p SD (MP4) — جودة متوسطة",
+                          "🎬 360p (MP4) — حجم اقتصادي سريع",
+                          "🎬 1080p Full HD (MP4) — أعلى جودة",
+                          "🎵 MP3 صوت فقط — استخراج الصوت للجميع"
+                  };
+                  final int[] qualityMap = {1, 2, 3, 0, 4};
+
+                  new AlertDialog.Builder(this)
+                          .setTitle("⬇️ تحميل " + targets.size() + " عنصر دفعة واحدة (بدون مغادرة الصفحة)")
+                          .setItems(batchQualities, (d, which) -> enqueueBatchItemsWithQuality(targets, qualityMap[which]))
+                          .setNegativeButton("إلغاء", null)
+                          .show();
+              }
+
+              private void enqueueBatchItemsWithQuality(final List<MediaItem> targets, final int qualityIdx) {
+                  WebView wv = getCurrentWebView();
+                  final String referer = (wv != null) ? wv.getUrl() : "";
+                  final int threads = ProxyHelper.getDefaultThreads(this);
+                  final String[] extArr = {".mp4", ".mp4", ".mp4", ".mp4", ".mp3", ".m4a"};
+                  final String[] tagArr = {"_1080p", "_720p", "_480p", "_360p", "_audio", "_hq"};
+
+                  Toast.makeText(this, "⏳ جاري تجهيز وبدء تحميل " + targets.size() + " ملف في الخلفية...", Toast.LENGTH_LONG).show();
+
+                  new Thread(() -> {
+                      for (MediaItem item : targets) {
+                          String baseName = (item.title != null && !item.title.trim().isEmpty()) ? item.title.trim() : "Nova_Media";
+                          int dot = baseName.lastIndexOf('.');
+                          if (dot > 0 && baseName.length() - dot <= 5) {
+                              baseName = baseName.substring(0, dot);
+                          }
+
+                          String rawUrl = (item.streamDownloadUrl != null && !item.streamDownloadUrl.isEmpty())
+                                  ? item.streamDownloadUrl : item.url;
+                          String cleanUrl = AdBlocker.cleanStreamUrl(rawUrl);
+                          String cookies = CookieManager.getInstance().getCookie(cleanUrl);
+                          String finalName = item.isVideo
+                                  ? (baseName + tagArr[qualityIdx] + extArr[qualityIdx])
+                                  : (baseName + "." + item.extension);
+
+                          if (AdBlocker.isYouTubeWatchUrl(cleanUrl)) {
+                              String vid = AdBlocker.extractYouTubeVideoId(cleanUrl);
+                              com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
+                                      com.novabrowser.app.utils.YouTubeStreamResolver.resolveVideoStreams(vid, cookies);
+                              String resolved = rs.pickForQualityIndex(qualityIdx);
+                              if (!resolved.isEmpty()) {
+                                  cleanUrl = resolved;
+                              }
+                          }
+
+                          final String uToDl = cleanUrl;
+                          runOnUiThread(() -> enqueueDownloadService(uToDl, finalName, cookies, referer, threads));
+                          try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+                      }
+                  }).start();
               }
 
               private Button createFilterChip(String label) {
@@ -4261,20 +4769,53 @@ jobs:
                                       ? item.streamDownloadUrl : item.url;
                               downloadUrl = AdBlocker.cleanStreamUrl(downloadUrl);
 
-                              // إذا كان الرابط صفحة يوتيوب ولم يُلتقط بثها المباشر بعد، افتح الفيديو تلقائياً لالتقاط البث الحقيقي
-                              if (AdBlocker.isYouTubeWatchUrl(downloadUrl)) {
-                                  String vid = AdBlocker.extractYouTubeVideoId(downloadUrl);
-                                  if (!vid.isEmpty() && vid.equals(currentOpenYouTubeId) && !activeWatchedVideoUrl.isEmpty()) {
-                                      downloadUrl = activeWatchedVideoUrl;
-                                  } else {
-                                      pendingAutoDownloadYouTubeId = vid;
-                                      Toast.makeText(this, "⏳ جاري فتح الفيديو لالتقاط رابط التحميل المباشر...", Toast.LENGTH_LONG).show();
-                                      loadUrlOrSearch(downloadUrl);
-                                      return;
-                                  }
+                              final WebView wv = getCurrentWebView();
+                              final String referer = (wv != null) ? wv.getUrl() : "";
+                              final String finalFileName = baseName + qualityTags[which] + formatExtensions[which];
+                              final String extForwardName = (which == formatLabels.length - 1) ? (baseName + "." + item.extension) : finalFileName;
+                              final boolean sendToExternal = (which == formatLabels.length - 1) || ProxyHelper.isAutoForward1dmEnabled(this);
+                              final int selectedWhich = which;
+                              final int threads = ProxyHelper.getDefaultThreads(this);
+
+                              // استخراج رابط البث الحقيقي في الخلفية بدون مغادرة الصفحة الحالية أبداً
+                              String ytId = AdBlocker.extractYouTubeVideoId(downloadUrl);
+                              if (ytId.isEmpty() && downloadUrl.contains("googlevideo.com") && !currentOpenYouTubeId.isEmpty()) {
+                                  ytId = currentOpenYouTubeId;
                               }
 
-                              // اختيار المسار المطابق للدقة المطلوبة إن وجد في المسارات الملتقطة
+                              if (!ytId.isEmpty()) {
+                                  final String targetVideoId = ytId;
+                                  final String fallbackUrl = downloadUrl;
+                                  final String pageCookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+                                  Toast.makeText(this, "⏳ جاري استخراج رابط التحميل المباشر في الخلفية...", Toast.LENGTH_SHORT).show();
+
+                                  new Thread(() -> {
+                                      com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
+                                              com.novabrowser.app.utils.YouTubeStreamResolver.resolveVideoStreams(targetVideoId, pageCookies);
+                                      String resolvedUrl = rs.pickForQualityIndex(selectedWhich);
+                                      if (resolvedUrl.isEmpty()) {
+                                          if (selectedWhich == 0 && capturedStreamsByQuality.containsKey("1080p")) resolvedUrl = capturedStreamsByQuality.get("1080p");
+                                          else if (selectedWhich == 1 && capturedStreamsByQuality.containsKey("720p")) resolvedUrl = capturedStreamsByQuality.get("720p");
+                                          else if (selectedWhich == 2 && capturedStreamsByQuality.containsKey("480p")) resolvedUrl = capturedStreamsByQuality.get("480p");
+                                          else if (selectedWhich == 3 && capturedStreamsByQuality.containsKey("360p")) resolvedUrl = capturedStreamsByQuality.get("360p");
+                                          else if ((selectedWhich == 4 || selectedWhich == 5) && !activeWatchedAudioUrl.isEmpty()) resolvedUrl = activeWatchedAudioUrl;
+                                          else if (!activeWatchedVideoUrl.isEmpty()) resolvedUrl = activeWatchedVideoUrl;
+                                          else resolvedUrl = fallbackUrl;
+                                      }
+                                      final String finalUrl = AdBlocker.cleanStreamUrl(resolvedUrl);
+                                      final String cookies = CookieManager.getInstance().getCookie(finalUrl);
+                                      runOnUiThread(() -> {
+                                          if (sendToExternal) {
+                                              forwardToExternal1DM(finalUrl, extForwardName, cookies, referer);
+                                          } else {
+                                              enqueueDownloadService(finalUrl, finalFileName, cookies, referer, threads);
+                                              Toast.makeText(this, "⬇️ بدأ التنزيل في الخلفية: " + finalFileName, Toast.LENGTH_LONG).show();
+                                          }
+                                      });
+                                  }).start();
+                                  return;
+                              }
+
                               if (item.isVideo) {
                                   if (which == 0 && capturedStreamsByQuality.containsKey("1080p")) {
                                       downloadUrl = capturedStreamsByQuality.get("1080p");
@@ -4286,26 +4827,17 @@ jobs:
                                       downloadUrl = capturedStreamsByQuality.get("360p");
                                   } else if ((which == 4 || which == 5) && !activeWatchedAudioUrl.isEmpty()) {
                                       downloadUrl = activeWatchedAudioUrl;
-                                  } else if (!activeWatchedVideoUrl.isEmpty() && downloadUrl.contains("googlevideo.com")) {
-                                      downloadUrl = activeWatchedVideoUrl;
                                   }
                               }
 
-                              WebView wv = getCurrentWebView();
-                              String referer = (wv != null) ? wv.getUrl() : "";
                               String cookies = CookieManager.getInstance().getCookie(downloadUrl);
-                              String finalFileName = baseName + qualityTags[which] + formatExtensions[which];
-
-                              if (which == formatLabels.length - 1 || ProxyHelper.isAutoForward1dmEnabled(this)) {
-                                  String extName = (which == formatLabels.length - 1) ? (baseName + "." + item.extension) : finalFileName;
-                                  forwardToExternal1DM(downloadUrl, extName, cookies, referer);
+                              if (sendToExternal) {
+                                  forwardToExternal1DM(downloadUrl, extForwardName, cookies, referer);
                                   return;
                               }
 
-                              int threads = ProxyHelper.getDefaultThreads(this);
                               enqueueDownloadService(downloadUrl, finalFileName, cookies, referer, threads);
-                              Toast.makeText(this, "⬇️ بدأ التنزيل: " + finalFileName, Toast.LENGTH_LONG).show();
-                              switchHubTab(2);
+                              Toast.makeText(this, "⬇️ بدأ التنزيل في الخلفية: " + finalFileName, Toast.LENGTH_LONG).show();
                           })
                           .setNegativeButton("إلغاء", null)
                           .show();
@@ -4727,7 +5259,7 @@ jobs:
                       }
                       WebView wv = getCurrentWebView();
                       if (wv == null) return false;
-                      return !isWebPageAtTop || wv.getScrollY() > 2 || wv.canScrollVertically(-1);
+                      return !isWebPageAtTop || wv.getScrollY() > 0 || wv.canScrollVertically(-1);
                   });
 
                   swipeRefresh.setOnRefreshListener(() -> {
@@ -4736,8 +5268,9 @@ jobs:
                           return;
                       }
                       WebView wv = getCurrentWebView();
-                      if (wv != null) {
+                      if (wv != null && isWebPageAtTop && wv.getScrollY() <= 0) {
                           isManualPullRefresh = true;
+                          wv.evaluateJavascript("if('scrollRestoration' in history){history.scrollRestoration='manual';}window.scrollTo(0,0);", null);
                           wv.reload();
                       } else {
                           swipeRefresh.setRefreshing(false);
@@ -4821,10 +5354,36 @@ jobs:
                       CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
                   }
 
+                  wv.setOnTouchListener(new View.OnTouchListener() {
+                      private boolean startedAtVeryTop = false;
+
+                      @Override
+                      public boolean onTouch(View v, MotionEvent event) {
+                          int action = event.getActionMasked();
+                          if (action == MotionEvent.ACTION_DOWN) {
+                              startedAtVeryTop = isWebPageAtTop && v.getScrollY() <= 0 && !v.canScrollVertically(-1);
+                              if (swipeRefresh != null && !swipeRefresh.isRefreshing()) {
+                                  swipeRefresh.setEnabled(startedAtVeryTop);
+                              }
+                          } else if (action == MotionEvent.ACTION_MOVE) {
+                              if (!startedAtVeryTop && swipeRefresh != null && !swipeRefresh.isRefreshing()) {
+                                  swipeRefresh.setEnabled(false);
+                              }
+                          } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                              if (swipeRefresh != null && !swipeRefresh.isRefreshing()) {
+                                  boolean atTopNow = isWebPageAtTop && v.getScrollY() <= 0 && !v.canScrollVertically(-1);
+                                  swipeRefresh.setEnabled(atTopNow);
+                              }
+                          }
+                          return false;
+                      }
+                  });
+
                   wv.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
                       if (getCurrentWebView() == v && swipeRefresh != null && !swipeRefresh.isRefreshing()) {
-                          boolean atTop = (scrollY <= 2) && !v.canScrollVertically(-1) && isWebPageAtTop;
-                          swipeRefresh.setEnabled(atTop);
+                          if (scrollY > 0 || v.canScrollVertically(-1) || !isWebPageAtTop) {
+                              swipeRefresh.setEnabled(false);
+                          }
                       }
                   });
 
