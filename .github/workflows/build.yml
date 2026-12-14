@@ -275,9 +275,9 @@ jobs:
           cat << 'EOF' > app/src/main/res/values/colors.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <color name="bg_primary">#0B1120</color>
-              <color name="bg_secondary">#131C31</color>
-              <color name="bg_card">#1E293B</color>
+              <color name="bg_primary">#121619</color>
+              <color name="bg_secondary">#181D21</color>
+              <color name="bg_card">#22282E</color>
               <color name="accent_blue">#38BDF8</color>
               <color name="accent_purple">#8B5CF6</color>
               <color name="accent_teal">#14B8A6</color>
@@ -287,7 +287,7 @@ jobs:
               <color name="accent_red">#EF4444</color>
               <color name="text_primary">#F8FAFC</color>
               <color name="text_secondary">#94A3B8</color>
-              <color name="divider">#2D3B55</color>
+              <color name="divider">#323A42</color>
           </resources>
           EOF
 
@@ -320,8 +320,8 @@ jobs:
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <path android:fillColor="#0B1120" android:pathData="M0,0h108v108h-108z" />
-              <path android:fillColor="#1E293B" android:pathData="M54,12A42,42 0 1,1 53.9,12Z" />
+              <path android:fillColor="#121619" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#22282E" android:pathData="M54,12A42,42 0 1,1 53.9,12Z" />
           </vector>
           EOF
 
@@ -373,7 +373,7 @@ jobs:
               android:width="30dp" android:height="30dp"
               android:viewportWidth="24" android:viewportHeight="24">
               <path
-                  android:fillColor="#0B1120"
+                  android:fillColor="#121619"
                   android:pathData="M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z" />
           </vector>
           EOF
@@ -382,32 +382,48 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
               <solid android:color="#EF4444" />
-              <stroke android:width="1.5dp" android:color="#0B1120" />
+              <stroke android:width="1.5dp" android:color="#121619" />
           </shape>
           EOF
 
           cat << 'EOF' > app/src/main/res/drawable/bg_pill_badge.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <solid android:color="#1E293B" />
-              <corners android:radius="14dp" />
-              <stroke android:width="1dp" android:color="#334155" />
+              <solid android:color="#22282E" />
+              <corners android:radius="18dp" />
+              <stroke android:width="1dp" android:color="#323A42" />
           </shape>
           EOF
 
           cat << 'EOF' > app/src/main/res/drawable/bg_url_bar.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <solid android:color="#1E293B" />
-              <corners android:radius="18dp" />
-              <stroke android:width="1dp" android:color="#2D3B55" />
+              <solid android:color="#22282E" />
+              <corners android:radius="24dp" />
+              <stroke android:width="1dp" android:color="#323A42" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_speed_dial_card.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <solid android:color="#22282E" />
+              <corners android:radius="10dp" />
+              <stroke android:width="1dp" android:color="#2B323A" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/bg_speed_dial_circle.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+              <solid android:color="#313942" />
           </shape>
           EOF
 
           cat << 'EOF' > app/src/main/res/drawable/bg_vpn_circle.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-              <solid android:color="#1E293B" />
+              <solid android:color="#22282E" />
               <stroke android:width="3dp" android:color="#8B5CF6" />
           </shape>
           EOF
@@ -415,10 +431,19 @@ jobs:
           cat << 'EOF' > app/src/main/res/drawable/bg_tab_badge.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <solid android:color="#131C31" />
+              <solid android:color="#181D21" />
               <corners android:radius="6dp" />
-              <stroke android:width="1.5dp" android:color="#38BDF8" />
+              <stroke android:width="1.8dp" android:color="#CBD5E1" />
           </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_sliders.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="20dp" android:height="20dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#CBD5E1" android:pathData="M3,17v2h6v-2H3zM3,5v2h10V5H3zm10,16v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zm14,4v-2H11v2h10zm-6,-4h2V7h4V5h-4V3h-2v6z" />
+          </vector>
           EOF
 
           cat << 'EOF' > app/src/main/res/drawable/ic_browser.xml
@@ -538,7 +563,7 @@ jobs:
           </vector>
           EOF
 
-      - name: 10. Generate XML Layouts (Always-Visible Golden Button + 1DM+ Controls)
+      - name: 10. Generate XML Layouts (TurboDM-Style Home + Golden Button + 1DM+ Controls)
         run: |
           cat << 'EOF' > app/src/main/res/layout/activity_main.xml
           <?xml version="1.0" encoding="utf-8"?>
@@ -553,85 +578,186 @@ jobs:
                   android:layout_height="match_parent"
                   android:layout_above="@id/unifiedBottomNav">
 
-                  <!-- ==================== 1. شاشة المتصفح الذكي والزر الذهبي الثابت ==================== -->
+                  <!-- ==================== 1. شاشة المتصفح والوصول السريع والزر الذهبي ==================== -->
                   <RelativeLayout
                       android:id="@+id/panelBrowser"
                       android:layout_width="match_parent"
                       android:layout_height="match_parent">
 
+                      <!-- الشريط العلوي المطابق للتصميم: الرئيسية يميناً، البحث في المنتصف، التبويبات والقائمة يساراً -->
                       <LinearLayout
                           android:id="@+id/topBar"
                           android:layout_width="match_parent"
-                          android:layout_height="52dp"
+                          android:layout_height="56dp"
                           android:layout_alignParentTop="true"
-                          android:background="@color/bg_secondary"
+                          android:background="@color/bg_primary"
                           android:gravity="center_vertical"
+                          android:layoutDirection="rtl"
                           android:orientation="horizontal"
-                          android:paddingHorizontal="6dp">
-
-                          <TextView
-                              android:id="@+id/btnVpnBadge"
-                              android:layout_width="wrap_content"
-                              android:layout_height="30dp"
-                              android:background="@drawable/bg_pill_badge"
-                              android:gravity="center"
-                              android:paddingHorizontal="8dp"
-                              android:text="VPN"
-                              android:textColor="@color/text_secondary"
-                              android:textSize="10sp"
-                              android:textStyle="bold" />
-
-                          <TextView
-                              android:id="@+id/btnSpeedModeBadge"
-                              android:layout_width="wrap_content"
-                              android:layout_height="30dp"
-                              android:layout_marginStart="4dp"
-                              android:background="@drawable/bg_pill_badge"
-                              android:gravity="center"
-                              android:paddingHorizontal="8dp"
-                              android:text="⚖️ عادي"
-                              android:textColor="@color/accent_blue"
-                              android:textSize="10sp"
-                              android:textStyle="bold" />
-
-                          <EditText
-                              android:id="@+id/etUrl"
-                              android:layout_width="0dp"
-                              android:layout_height="36dp"
-                              android:layout_marginHorizontal="5dp"
-                              android:layout_weight="1"
-                              android:background="@drawable/bg_url_bar"
-                              android:hint="ابحث أو أدخل الرابط..."
-                              android:imeOptions="actionGo"
-                              android:inputType="textUri"
-                              android:paddingHorizontal="11dp"
-                              android:singleLine="true"
-                              android:textColor="@color/text_primary"
-                              android:textColorHint="@color/text_secondary"
-                              android:textSize="12sp" />
+                          android:paddingHorizontal="8dp">
 
                           <ImageButton
-                              android:id="@+id/btnFloatingPlayer"
-                              android:layout_width="32dp"
-                              android:layout_height="32dp"
+                              android:id="@+id/btnHome"
+                              android:layout_width="38dp"
+                              android:layout_height="38dp"
                               android:background="?attr/selectableItemBackgroundBorderless"
-                              android:contentDescription="Floating Video"
-                              android:src="@drawable/ic_pip" />
+                              android:contentDescription="Home"
+                              android:src="@drawable/ic_home" />
+
+                          <!-- كبسولة البحث والعنوان مع أيقونة الإعدادات ومؤشر السرعة الحي -->
+                          <LinearLayout
+                              android:layout_width="0dp"
+                              android:layout_height="42dp"
+                              android:layout_marginHorizontal="6dp"
+                              android:layout_weight="1"
+                              android:background="@drawable/bg_url_bar"
+                              android:gravity="center_vertical"
+                              android:layoutDirection="rtl"
+                              android:orientation="horizontal"
+                              android:paddingHorizontal="10dp">
+
+                              <ImageButton
+                                  android:id="@+id/btnUrlFilter"
+                                  android:layout_width="26dp"
+                                  android:layout_height="26dp"
+                                  android:background="?attr/selectableItemBackgroundBorderless"
+                                  android:contentDescription="Quick Settings"
+                                  android:src="@drawable/ic_sliders" />
+
+                              <EditText
+                                  android:id="@+id/etUrl"
+                                  android:layout_width="0dp"
+                                  android:layout_height="match_parent"
+                                  android:layout_marginHorizontal="6dp"
+                                  android:layout_weight="1"
+                                  android:background="@android:color/transparent"
+                                  android:gravity="center_vertical|start"
+                                  android:hint="ابحث أو أدخل عنواناً..."
+                                  android:imeOptions="actionGo"
+                                  android:inputType="textUri"
+                                  android:singleLine="true"
+                                  android:textColor="@color/text_primary"
+                                  android:textColorHint="@color/text_secondary"
+                                  android:textSize="13sp" />
+
+                              <TextView
+                                  android:id="@+id/tvNetSpeedMini"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="wrap_content"
+                                  android:gravity="center"
+                                  android:lineSpacingExtra="-2dp"
+                                  android:text="↓0K\n↑0K"
+                                  android:textColor="@color/accent_green"
+                                  android:textSize="9sp"
+                                  android:textStyle="bold" />
+                          </LinearLayout>
+
+                          <FrameLayout
+                              android:id="@+id/btnTabsContainer"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:background="?attr/selectableItemBackgroundBorderless">
+
+                              <TextView
+                                  android:id="@+id/tvTabCount"
+                                  android:layout_width="25dp"
+                                  android:layout_height="25dp"
+                                  android:layout_gravity="center"
+                                  android:background="@drawable/bg_tab_badge"
+                                  android:gravity="center"
+                                  android:text="1"
+                                  android:textColor="@color/text_primary"
+                                  android:textSize="11sp"
+                                  android:textStyle="bold" />
+                          </FrameLayout>
 
                           <ImageButton
                               android:id="@+id/btnBrowserMenu"
-                              android:layout_width="32dp"
-                              android:layout_height="32dp"
+                              android:layout_width="34dp"
+                              android:layout_height="38dp"
                               android:background="?attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Menu"
                               android:src="@drawable/ic_more" />
                       </LinearLayout>
 
+                      <!-- شريط الكبسولات الأربع أسفل البحث (الوضع / الدقة / الخلفية / VPN) -->
+                      <HorizontalScrollView
+                          android:id="@+id/statusPillsBar"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_below="@id/topBar"
+                          android:background="@color/bg_primary"
+                          android:fillViewport="true"
+                          android:layoutDirection="rtl"
+                          android:paddingHorizontal="8dp"
+                          android:paddingBottom="8dp"
+                          android:scrollbars="none">
+
+                          <LinearLayout
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:gravity="center"
+                              android:layoutDirection="rtl"
+                              android:orientation="horizontal">
+
+                              <TextView
+                                  android:id="@+id/btnSpeedModeBadge"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="30dp"
+                                  android:layout_marginEnd="5dp"
+                                  android:background="@drawable/bg_pill_badge"
+                                  android:gravity="center"
+                                  android:paddingHorizontal="10dp"
+                                  android:text="الوضع: عادي"
+                                  android:textColor="@color/accent_blue"
+                                  android:textSize="11sp"
+                                  android:textStyle="bold" />
+
+                              <TextView
+                                  android:id="@+id/btnQualityBadge"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="30dp"
+                                  android:layout_marginEnd="5dp"
+                                  android:background="@drawable/bg_pill_badge"
+                                  android:gravity="center"
+                                  android:paddingHorizontal="10dp"
+                                  android:text="دقة: 240p-480p"
+                                  android:textColor="@color/accent_gold"
+                                  android:textSize="11sp"
+                                  android:textStyle="bold" />
+
+                              <TextView
+                                  android:id="@+id/btnBgPlayBadge"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="30dp"
+                                  android:layout_marginEnd="5dp"
+                                  android:background="@drawable/bg_pill_badge"
+                                  android:gravity="center"
+                                  android:paddingHorizontal="10dp"
+                                  android:text="خلفية: مفعّل"
+                                  android:textColor="@color/accent_green"
+                                  android:textSize="11sp"
+                                  android:textStyle="bold" />
+
+                              <TextView
+                                  android:id="@+id/btnVpnBadge"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="30dp"
+                                  android:background="@drawable/bg_pill_badge"
+                                  android:gravity="center"
+                                  android:paddingHorizontal="10dp"
+                                  android:text="متوقف: VPN"
+                                  android:textColor="@color/text_secondary"
+                                  android:textSize="11sp"
+                                  android:textStyle="bold" />
+                          </LinearLayout>
+                      </HorizontalScrollView>
+
                       <TextView
                           android:id="@+id/tvStreamPriorityBanner"
                           android:layout_width="match_parent"
                           android:layout_height="22dp"
-                          android:layout_below="@id/topBar"
+                          android:layout_below="@id/statusPillsBar"
                           android:background="#7F1D1D"
                           android:gravity="center"
                           android:text="🔥 الخط الساخن نشط: أولوية قصوى للبث المباشر والتصفح"
@@ -703,9 +829,82 @@ jobs:
                           android:layout_below="@id/findBar">
 
                           <FrameLayout
-                              android:id="@+id/webViewContainer"
                               android:layout_width="match_parent"
-                              android:layout_height="match_parent" />
+                              android:layout_height="match_parent">
+
+                              <FrameLayout
+                                  android:id="@+id/webViewContainer"
+                                  android:layout_width="match_parent"
+                                  android:layout_height="match_parent" />
+
+                              <!-- ==================== لوحة الوصول السريع الرئيسية (Speed Dial) ==================== -->
+                              <LinearLayout
+                                  android:id="@+id/panelSpeedDialHome"
+                                  android:layout_width="match_parent"
+                                  android:layout_height="match_parent"
+                                  android:background="@color/bg_primary"
+                                  android:gravity="center_horizontal"
+                                  android:orientation="vertical"
+                                  android:paddingHorizontal="16dp"
+                                  android:paddingTop="28dp">
+
+                                  <TextView
+                                      android:id="@+id/tvHomeBrandTitle"
+                                      android:layout_width="wrap_content"
+                                      android:layout_height="wrap_content"
+                                      android:text="Nova Pro"
+                                      android:textColor="@color/accent_blue"
+                                      android:textSize="34sp"
+                                      android:textStyle="bold" />
+
+                                  <TextView
+                                      android:id="@+id/tvHomeBrandSubtitle"
+                                      android:layout_width="wrap_content"
+                                      android:layout_height="wrap_content"
+                                      android:layout_marginTop="6dp"
+                                      android:text="متصفح فائق السرعة • تحميل شامل • بث بلا تقطيع"
+                                      android:textColor="@color/text_secondary"
+                                      android:textSize="13sp" />
+
+                                  <LinearLayout
+                                      android:layout_width="match_parent"
+                                      android:layout_height="wrap_content"
+                                      android:layout_marginTop="28dp"
+                                      android:layout_marginBottom="12dp"
+                                      android:gravity="center_vertical"
+                                      android:layoutDirection="rtl"
+                                      android:orientation="horizontal">
+
+                                      <TextView
+                                          android:layout_width="0dp"
+                                          android:layout_height="wrap_content"
+                                          android:layout_weight="1"
+                                          android:text="الوصول السريع (Speed Dial)"
+                                          android:textColor="@color/text_primary"
+                                          android:textSize="15sp"
+                                          android:textStyle="bold" />
+
+                                      <TextView
+                                          android:id="@+id/btnAddSpeedDial"
+                                          android:layout_width="wrap_content"
+                                          android:layout_height="32dp"
+                                          android:background="@drawable/bg_pill_badge"
+                                          android:gravity="center"
+                                          android:paddingHorizontal="12dp"
+                                          android:text="+ إضافة موقع"
+                                          android:textColor="@color/accent_green"
+                                          android:textSize="12sp"
+                                          android:textStyle="bold" />
+                                  </LinearLayout>
+
+                                  <androidx.recyclerview.widget.RecyclerView
+                                      android:id="@+id/rvSpeedDial"
+                                      android:layout_width="match_parent"
+                                      android:layout_height="0dp"
+                                      android:layout_weight="1"
+                                      android:overScrollMode="never" />
+                              </LinearLayout>
+                          </FrameLayout>
                       </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
                       <!-- ==================== الزر الذهبي العائم الثابت دائماً في جميع المواقع ==================== -->
@@ -748,14 +947,16 @@ jobs:
                               android:textStyle="bold" />
                       </FrameLayout>
 
+                      <!-- شريط التنقل عند تصفح المواقع (للخلف / للأمام / المشغل العائم) -->
                       <LinearLayout
                           android:id="@+id/browserNavStrip"
                           android:layout_width="match_parent"
-                          android:layout_height="42dp"
+                          android:layout_height="40dp"
                           android:layout_alignParentBottom="true"
-                          android:background="@color/bg_card"
+                          android:background="@color/bg_secondary"
                           android:gravity="center"
-                          android:orientation="horizontal">
+                          android:orientation="horizontal"
+                          android:visibility="gone">
 
                           <ImageButton
                               android:id="@+id/btnBack"
@@ -774,32 +975,13 @@ jobs:
                               android:src="@drawable/ic_forward" />
 
                           <ImageButton
-                              android:id="@+id/btnHome"
+                              android:id="@+id/btnFloatingPlayer"
                               android:layout_width="0dp"
                               android:layout_height="match_parent"
                               android:layout_weight="1"
                               android:background="?attr/selectableItemBackground"
-                              android:src="@drawable/ic_home" />
-
-                          <FrameLayout
-                              android:id="@+id/btnTabsContainer"
-                              android:layout_width="0dp"
-                              android:layout_height="match_parent"
-                              android:layout_weight="1"
-                              android:background="?attr/selectableItemBackground">
-
-                              <TextView
-                                  android:id="@+id/tvTabCount"
-                                  android:layout_width="24dp"
-                                  android:layout_height="24dp"
-                                  android:layout_gravity="center"
-                                  android:background="@drawable/bg_tab_badge"
-                                  android:gravity="center"
-                                  android:text="1"
-                                  android:textColor="@color/accent_blue"
-                                  android:textSize="11sp"
-                                  android:textStyle="bold" />
-                          </FrameLayout>
+                              android:contentDescription="Floating Video"
+                              android:src="@drawable/ic_pip" />
                       </LinearLayout>
                   </RelativeLayout>
 
@@ -1143,7 +1325,6 @@ jobs:
                               android:textSize="10sp" />
                       </LinearLayout>
 
-                      <!-- شريط خيارات 1DM+ المدمجة (Wi-Fi فقط + التحويل التلقائي لـ 1DM+ الخارجي) -->
                       <LinearLayout
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
@@ -1275,6 +1456,43 @@ jobs:
           </RelativeLayout>
           EOF
 
+          cat << 'EOF' > app/src/main/res/layout/item_speed_dial.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="112dp"
+              android:layout_margin="5dp"
+              android:background="@drawable/bg_speed_dial_card"
+              android:foreground="?attr/selectableItemBackground"
+              android:gravity="center"
+              android:orientation="vertical"
+              android:padding="10dp">
+
+              <TextView
+                  android:id="@+id/tvSpeedDialLetter"
+                  android:layout_width="44dp"
+                  android:layout_height="44dp"
+                  android:background="@drawable/bg_speed_dial_circle"
+                  android:gravity="center"
+                  android:text="G"
+                  android:textColor="@color/accent_blue"
+                  android:textSize="18sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:id="@+id/tvSpeedDialName"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="10dp"
+                  android:ellipsize="end"
+                  android:gravity="center"
+                  android:singleLine="true"
+                  android:text="Google"
+                  android:textColor="@color/text_primary"
+                  android:textSize="13sp" />
+          </LinearLayout>
+          EOF
+
           cat << 'EOF' > app/src/main/res/layout/item_smart_media.xml
           <?xml version="1.0" encoding="utf-8"?>
           <androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -1310,7 +1528,7 @@ jobs:
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
                           android:layout_gravity="bottom|start"
-                          android:background="#CC0B1120"
+                          android:background="#CC121619"
                           android:paddingHorizontal="6dp"
                           android:paddingVertical="2dp"
                           android:text="🎬 فيديو"
@@ -3147,7 +3365,76 @@ jobs:
           }
           EOF
 
-      - name: 14. Generate MainActivity (1DM+ Native Feature Set + Full-Header Forwarding + Expired Link Refresh)
+          cat << 'EOF' > app/src/main/java/com/novabrowser/app/adapter/SpeedDialAdapter.java
+          package com.novabrowser.app.adapter;
+
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.TextView;
+          import androidx.annotation.NonNull;
+          import androidx.recyclerview.widget.RecyclerView;
+          import com.novabrowser.app.R;
+          import java.util.List;
+
+          public class SpeedDialAdapter extends RecyclerView.Adapter<SpeedDialAdapter.ViewHolder> {
+              public interface OnSpeedDialClickListener {
+                  void onSiteClick(String title, String url);
+                  void onSiteLongClick(int position, String title);
+              }
+
+              private final List<String[]> sites;
+              private final OnSpeedDialClickListener listener;
+
+              public SpeedDialAdapter(List<String[]> sites, OnSpeedDialClickListener listener) {
+                  this.sites = sites;
+                  this.listener = listener;
+              }
+
+              @NonNull
+              @Override
+              public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                  View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_speed_dial, parent, false);
+                  return new ViewHolder(v);
+              }
+
+              @Override
+              public void onBindViewHolder(@NonNull ViewHolder h, int position) {
+                  String[] item = sites.get(position);
+                  String title = item[0];
+                  String url = item[1];
+                  h.tvName.setText(title);
+                  String letter = title.isEmpty() ? "W" : title.substring(0, 1).toUpperCase();
+                  h.tvLetter.setText(letter);
+
+                  h.itemView.setOnClickListener(v -> listener.onSiteClick(title, url));
+                  h.itemView.setOnLongClickListener(v -> {
+                      int pos = h.getBindingAdapterPosition();
+                      if (pos != RecyclerView.NO_POSITION) {
+                          listener.onSiteLongClick(pos, title);
+                      }
+                      return true;
+                  });
+              }
+
+              @Override
+              public int getItemCount() {
+                  return sites.size();
+              }
+
+              static class ViewHolder extends RecyclerView.ViewHolder {
+                  TextView tvLetter, tvName;
+
+                  ViewHolder(@NonNull View itemView) {
+                      super(itemView);
+                      tvLetter = itemView.findViewById(R.id.tvSpeedDialLetter);
+                      tvName = itemView.findViewById(R.id.tvSpeedDialName);
+                  }
+              }
+          }
+          EOF
+
+      - name: 14. Generate MainActivity (1DM+ Native Feature Set + Speed Dial Home + Full-Header Forwarding)
         run: |
           cat << 'EOF' > app/src/main/java/com/novabrowser/app/ui/MainActivity.java
           package com.novabrowser.app.ui;
@@ -3163,9 +3450,11 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.IntentFilter;
+          import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
           import android.graphics.Bitmap;
           import android.graphics.Color;
+          import android.net.TrafficStats;
           import android.net.Uri;
           import android.net.VpnService;
           import android.os.Build;
@@ -3173,6 +3462,7 @@ jobs:
           import android.os.Handler;
           import android.os.Looper;
           import android.os.Message;
+          import android.os.Process;
           import android.provider.Settings;
           import android.text.Editable;
           import android.text.InputType;
@@ -3208,12 +3498,14 @@ jobs:
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
           import androidx.core.content.FileProvider;
+          import androidx.recyclerview.widget.GridLayoutManager;
           import androidx.recyclerview.widget.LinearLayoutManager;
           import androidx.recyclerview.widget.RecyclerView;
           import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
           import com.novabrowser.app.R;
           import com.novabrowser.app.adapter.DownloadAdapter;
           import com.novabrowser.app.adapter.SmartMediaAdapter;
+          import com.novabrowser.app.adapter.SpeedDialAdapter;
           import com.novabrowser.app.adapter.TabAdapter;
           import com.novabrowser.app.db.DownloadDatabaseHelper;
           import com.novabrowser.app.model.DownloadTask;
@@ -3235,7 +3527,7 @@ jobs:
           import org.json.JSONObject;
 
           public class MainActivity extends AppCompatActivity {
-              private static final String HOME_URL = "https://www.google.com";
+              private static final String HOME_URL = "nova://home";
               private static final int REQ_PERMISSIONS = 101;
               private static final int REQ_OVERLAY = 102;
               private static final int REQ_VPN_PREPARE = 103;
@@ -3246,14 +3538,25 @@ jobs:
               private TextView tvNavBrowser, tvNavVpn, tvNavDownloads;
 
               private FrameLayout webViewContainer;
+              private LinearLayout panelSpeedDialHome, browserNavStrip;
               private EditText etUrl, etFindQuery;
               private ProgressBar progressBar;
               private SwipeRefreshLayout swipeRefresh;
               private LinearLayout findBar;
               private TextView tvTabCount, tvStreamPriorityBanner, btnVpnBadge, btnSpeedModeBadge;
+              private TextView btnQualityBadge, btnBgPlayBadge, tvNetSpeedMini;
               private FrameLayout fabGoldenContainer;
               private ImageView ivGoldenArrow;
               private TextView tvGoldenBadge;
+
+              private final List<String[]> speedDialSites = new ArrayList<>();
+              private SpeedDialAdapter speedDialAdapter;
+              private int qualityPresetIndex = 0;
+              private final String[] qualityPresets = {"دقة: 240p-480p", "دقة: 720p HD", "دقة: 1080p FHD", "دقة: تلقائي"};
+              private boolean isBackgroundPlayEnabled = true;
+
+              private long lastRxBytes = -1L;
+              private long lastTxBytes = -1L;
 
               private final List<TabItem> tabs = new ArrayList<>();
               private int currentTabIndex = 0;
@@ -3280,6 +3583,14 @@ jobs:
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private Runnable autoStopRunnable;
 
+              private final Runnable liveNetSpeedRunnable = new Runnable() {
+                  @Override
+                  public void run() {
+                      updateLiveNetSpeedIndicator();
+                      mainHandler.postDelayed(this, 1000);
+                  }
+              };
+
               private final BroadcastReceiver unifiedReceiver = new BroadcastReceiver() {
                   @Override
                   public void onReceive(Context context, Intent intent) {
@@ -3299,6 +3610,7 @@ jobs:
 
                   initHubViews();
                   initBrowserViews();
+                  initSpeedDialHome();
                   initGoldenFloatingButton();
                   initVpnViews();
                   initDownloadViews();
@@ -3340,6 +3652,134 @@ jobs:
 
                   if (tabIdx == 1) updateVpnDashboardUI();
                   if (tabIdx == 2) refreshDownloadsList();
+              }
+
+              // ==================== شاشة الوصول السريع (Speed Dial Home) ====================
+              private void initSpeedDialHome() {
+                  panelSpeedDialHome = findViewById(R.id.panelSpeedDialHome);
+                  loadSpeedDialSites();
+
+                  RecyclerView rvSpeedDial = findViewById(R.id.rvSpeedDial);
+                  rvSpeedDial.setLayoutManager(new GridLayoutManager(this, 3));
+                  speedDialAdapter = new SpeedDialAdapter(speedDialSites, new SpeedDialAdapter.OnSpeedDialClickListener() {
+                      @Override
+                      public void onSiteClick(String title, String url) {
+                          loadUrlOrSearch(url);
+                      }
+
+                      @Override
+                      public void onSiteLongClick(int position, String title) {
+                          new AlertDialog.Builder(MainActivity.this)
+                                  .setTitle(title)
+                                  .setMessage("هل تريد إزالة هذا الموقع من الوصول السريع؟")
+                                  .setPositiveButton("حذف", (d, w) -> {
+                                      speedDialSites.remove(position);
+                                      saveSpeedDialSites();
+                                      speedDialAdapter.notifyDataSetChanged();
+                                  })
+                                  .setNegativeButton("إلغاء", null)
+                                  .show();
+                      }
+                  });
+                  rvSpeedDial.setAdapter(speedDialAdapter);
+
+                  findViewById(R.id.btnAddSpeedDial).setOnClickListener(v -> showAddSpeedDialDialog());
+              }
+
+              private void showAddSpeedDialDialog() {
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setPadding(48, 28, 48, 12);
+
+                  final EditText etSiteName = new EditText(this);
+                  etSiteName.setHint("اسم الموقع (مثال: يوتيوب)");
+                  layout.addView(etSiteName);
+
+                  final EditText etSiteUrl = new EditText(this);
+                  etSiteUrl.setHint("الرابط (مثال: https://m.youtube.com)");
+                  etSiteUrl.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+                  layout.addView(etSiteUrl);
+
+                  new AlertDialog.Builder(this)
+                          .setTitle("+ إضافة موقع للوصول السريع")
+                          .setView(layout)
+                          .setPositiveButton("إضافة", (d, w) -> {
+                              String name = etSiteName.getText().toString().trim();
+                              String url = etSiteUrl.getText().toString().trim();
+                              if (name.isEmpty() || url.isEmpty()) return;
+                              if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                                  url = "https://" + url;
+                              }
+                              speedDialSites.add(new String[]{name, url});
+                              saveSpeedDialSites();
+                              speedDialAdapter.notifyDataSetChanged();
+                          })
+                          .setNegativeButton("إلغاء", null)
+                          .show();
+              }
+
+              private void loadSpeedDialSites() {
+                  speedDialSites.clear();
+                  SharedPreferences sp = getSharedPreferences("nova_pro_prefs", MODE_PRIVATE);
+                  String raw = sp.getString("speed_dial_json", "");
+                  if (!raw.isEmpty()) {
+                      try {
+                          JSONArray arr = new JSONArray(raw);
+                          for (int i = 0; i < arr.length(); i++) {
+                              JSONObject o = arr.getJSONObject(i);
+                              speedDialSites.add(new String[]{o.getString("t"), o.getString("u")});
+                          }
+                          return;
+                      } catch (Exception ignored) {}
+                  }
+                  speedDialSites.add(new String[]{"كووورة", "https://www.kooora.com"});
+                  speedDialSites.add(new String[]{"YouTube", "https://m.youtube.com"});
+                  speedDialSites.add(new String[]{"Google", "https://www.google.com"});
+                  speedDialSites.add(new String[]{"Wikipedia", "https://ar.wikipedia.org"});
+                  speedDialSites.add(new String[]{"BBC English", "https://www.bbc.co.uk/learningenglish"});
+                  speedDialSites.add(new String[]{"Yalla Shoot", "https://www.yalla-shoot.com"});
+              }
+
+              private void saveSpeedDialSites() {
+                  try {
+                      JSONArray arr = new JSONArray();
+                      for (String[] s : speedDialSites) {
+                          JSONObject o = new JSONObject();
+                          o.put("t", s[0]);
+                          o.put("u", s[1]);
+                          arr.put(o);
+                      }
+                      getSharedPreferences("nova_pro_prefs", MODE_PRIVATE)
+                              .edit().putString("speed_dial_json", arr.toString()).apply();
+                  } catch (Exception ignored) {}
+              }
+
+              private void showHomeDashboard(boolean showHome) {
+                  if (panelSpeedDialHome != null) {
+                      panelSpeedDialHome.setVisibility(showHome ? View.VISIBLE : View.GONE);
+                  }
+                  if (browserNavStrip != null) {
+                      browserNavStrip.setVisibility(showHome ? View.GONE : View.VISIBLE);
+                  }
+                  if (showHome) {
+                      etUrl.setText("");
+                      progressBar.setVisibility(View.GONE);
+                      swipeRefresh.setRefreshing(false);
+                  }
+              }
+
+              private void updateLiveNetSpeedIndicator() {
+                  if (tvNetSpeedMini == null) return;
+                  int uid = Process.myUid();
+                  long curRx = Math.max(0L, TrafficStats.getUidRxBytes(uid));
+                  long curTx = Math.max(0L, TrafficStats.getUidTxBytes(uid));
+                  if (lastRxBytes >= 0 && lastTxBytes >= 0) {
+                      long rxK = Math.max(0L, (curRx - lastRxBytes) / 1024L);
+                      long txK = Math.max(0L, (curTx - lastTxBytes) / 1024L);
+                      tvNetSpeedMini.setText("↓" + rxK + "K\n↑" + txK + "K");
+                  }
+                  lastRxBytes = curRx;
+                  lastTxBytes = curTx;
               }
 
               // ==================== الزر الذهبي العائم الثابت في جميع المواقع ====================
@@ -3525,7 +3965,7 @@ jobs:
                   b.setText(label);
                   b.setTextSize(10f);
                   b.setTextColor(Color.parseColor("#F8FAFC"));
-                  b.setBackgroundColor(Color.parseColor("#1E293B"));
+                  b.setBackgroundColor(Color.parseColor("#22282E"));
                   return b;
               }
 
@@ -3840,7 +4280,7 @@ jobs:
                           "if(document.getElementById(id)) return;" +
                           "var st=document.createElement('style');" +
                           "st.id=id;" +
-                          "st.innerHTML='html{filter:invert(90%) hue-rotate(180deg) !important;background:#0b1120 !important;} img,video,picture,canvas,iframe{filter:invert(100%) hue-rotate(180deg) !important;}';" +
+                          "st.innerHTML='html{filter:invert(90%) hue-rotate(180deg) !important;background:#121619 !important;} img,video,picture,canvas,iframe{filter:invert(100%) hue-rotate(180deg) !important;}';" +
                           "document.head.appendChild(st);" +
                           "})()";
                   wv.evaluateJavascript(darkJs, null);
@@ -3872,15 +4312,19 @@ jobs:
               private void updateSpeedModeUI() {
                   int mode = ProxyHelper.getSpeedMode(this);
                   int color;
+                  String badgeText;
                   if (mode == ProxyHelper.SPEED_MODE_HOT) {
                       color = Color.parseColor("#EF4444");
+                      badgeText = "الوضع: ساخن 🔥";
                   } else if (mode == ProxyHelper.SPEED_MODE_ECO) {
                       color = Color.parseColor("#22C55E");
+                      badgeText = "الوضع: اقتصادي";
                   } else {
                       color = Color.parseColor("#38BDF8");
+                      badgeText = "الوضع: عادي";
                   }
 
-                  btnSpeedModeBadge.setText(ProxyHelper.getSpeedModeShortLabel(mode));
+                  btnSpeedModeBadge.setText(badgeText);
                   btnSpeedModeBadge.setTextColor(color);
 
                   btnDlSpeedProfile.setText(ProxyHelper.getSpeedModeFullLabel(mode));
@@ -3966,6 +4410,7 @@ jobs:
               // ==================== إعداد وحدة المتصفح الذكي ====================
               private void initBrowserViews() {
                   webViewContainer = findViewById(R.id.webViewContainer);
+                  browserNavStrip = findViewById(R.id.browserNavStrip);
                   etUrl = findViewById(R.id.etUrl);
                   etFindQuery = findViewById(R.id.etFindQuery);
                   progressBar = findViewById(R.id.progressBar);
@@ -3975,9 +4420,30 @@ jobs:
                   tvStreamPriorityBanner = findViewById(R.id.tvStreamPriorityBanner);
                   btnVpnBadge = findViewById(R.id.btnVpnBadge);
                   btnSpeedModeBadge = findViewById(R.id.btnSpeedModeBadge);
+                  btnQualityBadge = findViewById(R.id.btnQualityBadge);
+                  btnBgPlayBadge = findViewById(R.id.btnBgPlayBadge);
+                  tvNetSpeedMini = findViewById(R.id.tvNetSpeedMini);
 
                   btnVpnBadge.setOnClickListener(v -> switchHubTab(1));
                   btnSpeedModeBadge.setOnClickListener(v -> showSpeedModeSelectorDialog());
+                  findViewById(R.id.btnUrlFilter).setOnClickListener(v -> showSpeedModeSelectorDialog());
+
+                  btnQualityBadge.setOnClickListener(v -> {
+                      qualityPresetIndex = (qualityPresetIndex + 1) % qualityPresets.length;
+                      btnQualityBadge.setText(qualityPresets[qualityPresetIndex]);
+                      Toast.makeText(this, "تم ضبط تفضيل البث: " + qualityPresets[qualityPresetIndex], Toast.LENGTH_SHORT).show();
+                  });
+
+                  btnBgPlayBadge.setOnClickListener(v -> {
+                      isBackgroundPlayEnabled = !isBackgroundPlayEnabled;
+                      if (isBackgroundPlayEnabled) {
+                          btnBgPlayBadge.setText("خلفية: مفعّل");
+                          btnBgPlayBadge.setTextColor(Color.parseColor("#22C55E"));
+                      } else {
+                          btnBgPlayBadge.setText("خلفية: متوقف");
+                          btnBgPlayBadge.setTextColor(Color.parseColor("#94A3B8"));
+                      }
+                  });
 
                   etUrl.setOnEditorActionListener((v, actionId, event) -> {
                       if (actionId == EditorInfo.IME_ACTION_GO ||
@@ -3989,23 +4455,38 @@ jobs:
                   });
 
                   swipeRefresh.setOnRefreshListener(() -> {
+                      if (panelSpeedDialHome != null && panelSpeedDialHome.getVisibility() == View.VISIBLE) {
+                          swipeRefresh.setRefreshing(false);
+                          return;
+                      }
                       WebView wv = getCurrentWebView();
                       if (wv != null) wv.reload();
                   });
 
                   findViewById(R.id.btnBack).setOnClickListener(v -> {
                       WebView wv = getCurrentWebView();
-                      if (wv != null && wv.canGoBack()) wv.goBack();
+                      if (wv != null && wv.canGoBack()) {
+                          wv.goBack();
+                      } else {
+                          if (!tabs.isEmpty()) tabs.get(currentTabIndex).url = HOME_URL;
+                          showHomeDashboard(true);
+                      }
                   });
                   findViewById(R.id.btnForward).setOnClickListener(v -> {
                       WebView wv = getCurrentWebView();
                       if (wv != null && wv.canGoForward()) wv.goForward();
                   });
-                  findViewById(R.id.btnHome).setOnClickListener(v -> loadUrlOrSearch(HOME_URL));
+                  findViewById(R.id.btnHome).setOnClickListener(v -> {
+                      if (!tabs.isEmpty()) {
+                          tabs.get(currentTabIndex).url = HOME_URL;
+                          tabs.get(currentTabIndex).title = "الرئيسية - Nova Pro";
+                      }
+                      showHomeDashboard(true);
+                  });
                   findViewById(R.id.btnTabsContainer).setOnClickListener(v -> showTabsDialog());
                   findViewById(R.id.btnFloatingPlayer).setOnClickListener(v -> {
                       WebView wv = getCurrentWebView();
-                      String url = (wv != null && wv.getUrl() != null) ? wv.getUrl() : HOME_URL;
+                      String url = (wv != null && wv.getUrl() != null) ? wv.getUrl() : "https://m.youtube.com";
                       launchFloatingPlayer(url);
                   });
                   findViewById(R.id.btnBrowserMenu).setOnClickListener(v -> showBrowserMenu());
@@ -4058,7 +4539,7 @@ jobs:
                       CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
                   }
 
-                  final TabItem tab = new TabItem(System.currentTimeMillis(), "جاري التحميل...", url, incognito, wv);
+                  final TabItem tab = new TabItem(System.currentTimeMillis(), "الرئيسية - Nova Pro", url, incognito, wv);
                   wv.setWebViewClient(new WebViewClient() {
                       private String lastRedirectUrl = "";
                       private int redirectCount = 0;
@@ -4107,6 +4588,7 @@ jobs:
                           currentPageTitle = "";
                           currentPageThumb = "";
                           if (getCurrentWebView() == view) {
+                              showHomeDashboard(false);
                               etUrl.setText(pageUrl);
                               progressBar.setVisibility(View.VISIBLE);
                               fabGoldenContainer.setVisibility(View.VISIBLE);
@@ -4157,7 +4639,6 @@ jobs:
                           if (title != null && !title.isEmpty()) currentPageTitle = title;
                       }
 
-                      // حاجب النوافذ المنبثقة الإعلانية بأسلوب 1DM+
                       @Override
                       public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                           if (ProxyHelper.isPopupBlockEnabled(MainActivity.this) && !isUserGesture) {
@@ -4189,7 +4670,12 @@ jobs:
 
                   tabs.add(tab);
                   switchToTab(tabs.size() - 1);
-                  wv.loadUrl(url);
+                  if (HOME_URL.equals(url)) {
+                      showHomeDashboard(true);
+                  } else {
+                      showHomeDashboard(false);
+                      wv.loadUrl(url);
+                  }
               }
 
               private void onNetworkStreamIntercepted(String mediaUrl) {
@@ -4230,8 +4716,13 @@ jobs:
                   webViewContainer.removeAllViews();
                   webViewContainer.addView(current.webView,
                           new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-                  etUrl.setText(current.url);
                   tvTabCount.setText(String.valueOf(tabs.size()));
+                  if (HOME_URL.equals(current.url)) {
+                      showHomeDashboard(true);
+                  } else {
+                      showHomeDashboard(false);
+                      etUrl.setText(current.url);
+                  }
               }
 
               private WebView getCurrentWebView() {
@@ -4246,7 +4737,10 @@ jobs:
                       return;
                   }
                   String trimmed = input.trim();
-                  if (trimmed.isEmpty()) return;
+                  if (trimmed.isEmpty() || HOME_URL.equals(trimmed)) {
+                      showHomeDashboard(true);
+                      return;
+                  }
                   String finalUrl;
                   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
                       finalUrl = trimmed;
@@ -4255,11 +4749,11 @@ jobs:
                   } else {
                       finalUrl = "https://www.google.com/search?q=" + Uri.encode(trimmed);
                   }
+                  showHomeDashboard(false);
                   WebView wv = getCurrentWebView();
                   if (wv != null) wv.loadUrl(finalUrl);
               }
 
-              // تمرير كامل لبيانات الجلسة واسم الملف إلى تطبيق 1DM+ المثبت في الجوال
               private void forwardToExternal1DM(String url, @Nullable String fileName, @Nullable String cookie, @Nullable String referer) {
                   String ua = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36";
                   String[] pkgs = {"idm.internet.download.manager.plus", "idm.internet.download.manager"};
@@ -4537,14 +5031,14 @@ jobs:
                       btnVpnPower.setTextColor(Color.parseColor("#22C55E"));
                       tvVpnSubtitle.setText("محمي • DNS مشفر (1.1.1.1) + NetShield نشط");
                       tvVpnSubtitle.setTextColor(Color.parseColor("#22C55E"));
-                      btnVpnBadge.setText("VPN:ON");
+                      btnVpnBadge.setText("متصل: VPN");
                       btnVpnBadge.setTextColor(Color.parseColor("#22C55E"));
                   } else {
                       btnVpnPower.setText("اتصال سريع\nCONNECT");
                       btnVpnPower.setTextColor(Color.parseColor("#F8FAFC"));
                       tvVpnSubtitle.setText("غير متصل • التصفح المباشر");
                       tvVpnSubtitle.setTextColor(Color.parseColor("#94A3B8"));
-                      btnVpnBadge.setText("VPN");
+                      btnVpnBadge.setText("متوقف: VPN");
                       btnVpnBadge.setTextColor(Color.parseColor("#94A3B8"));
                   }
 
@@ -4650,7 +5144,6 @@ jobs:
                   btnAutoStop.setOnClickListener(v -> showAutoStopDialog());
               }
 
-              // ميزة 1DM+ الحصرية: تحديث الرابط المنتهي الصلاحية واستكمال التحميل من حيث توقف
               private void showTaskOptionsDialog(final DownloadTask task) {
                   String[] opts = {
                           "🔄 تحديث رابط التحميل المنتهي (استكمال من " + task.getProgressPercent() + "%)",
@@ -4878,6 +5371,7 @@ jobs:
                   } else {
                       registerReceiver(unifiedReceiver, filter);
                   }
+                  mainHandler.post(liveNetSpeedRunnable);
                   updateVpnDashboardUI();
                   updateSpeedModeUI();
                   refreshDownloadsList();
@@ -4886,6 +5380,7 @@ jobs:
               @Override
               protected void onPause() {
                   super.onPause();
+                  mainHandler.removeCallbacks(liveNetSpeedRunnable);
                   unregisterReceiver(unifiedReceiver);
               }
 
@@ -4916,8 +5411,13 @@ jobs:
                   WebView wv = getCurrentWebView();
                   if (findBar.getVisibility() == View.VISIBLE) {
                       findBar.setVisibility(View.GONE);
-                  } else if (wv != null && wv.canGoBack()) {
-                      wv.goBack();
+                  } else if (panelSpeedDialHome != null && panelSpeedDialHome.getVisibility() != View.VISIBLE) {
+                      if (wv != null && wv.canGoBack()) {
+                          wv.goBack();
+                      } else {
+                          if (!tabs.isEmpty()) tabs.get(currentTabIndex).url = HOME_URL;
+                          showHomeDashboard(true);
+                      }
                   } else {
                       super.onBackPressed();
                   }
