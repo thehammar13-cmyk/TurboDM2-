@@ -2108,14 +2108,68 @@ jobs:
                           lower.endsWith(".pdf") || lower.endsWith(".iso");
               }
 
+              public static boolean isYouTubeWatchUrl(String url) {
+                  if (url == null) return false;
+                  String lower = url.toLowerCase(Locale.ROOT);
+                  return lower.contains("youtube.com/watch")
+                          || lower.contains("youtu.be/")
+                          || lower.contains("youtube.com/shorts/");
+              }
+
+              public static String extractYouTubeVideoId(String url) {
+                  if (url == null) return "";
+                  try {
+                      if (url.contains("youtube.com/watch")) {
+                          Uri u = Uri.parse(url);
+                          String v = u.getQueryParameter("v");
+                          if (v != null && !v.isEmpty()) return v;
+                      }
+                      if (url.contains("/shorts/")) {
+                          int idx = url.indexOf("/shorts/") + 8;
+                          String sub = url.substring(idx);
+                          int end = sub.indexOf('?');
+                          int slash = sub.indexOf('/');
+                          int cut = sub.length();
+                          if (end > 0 && end < cut) cut = end;
+                          if (slash > 0 && slash < cut) cut = slash;
+                          return sub.substring(0, cut);
+                      }
+                      if (url.contains("youtu.be/")) {
+                          int idx = url.indexOf("youtu.be/") + 9;
+                          String sub = url.substring(idx);
+                          int end = sub.indexOf('?');
+                          int slash = sub.indexOf('/');
+                          int cut = sub.length();
+                          if (end > 0 && end < cut) cut = end;
+                          if (slash > 0 && slash < cut) cut = slash;
+                          return sub.substring(0, cut);
+                      }
+                  } catch (Exception ignored) {}
+                  return "";
+              }
+
+              // إزالة معاملات التقطيع (range / rn / rbuf) من روابط googlevideo للحصول على الملف الكامل
+              public static String cleanStreamUrl(String url) {
+                  if (url == null) return "";
+                  if (url.contains("googlevideo.com/videoplayback")) {
+                      String cleaned = url.replaceAll("([?&])(range|rn|rbuf|ump|srfvp)=[^&]*", "$1");
+                      cleaned = cleaned.replace("?&", "?").replaceAll("&&+", "&");
+                      if (cleaned.endsWith("?") || cleaned.endsWith("&")) {
+                          cleaned = cleaned.substring(0, cleaned.length() - 1);
+                      }
+                      return cleaned;
+                  }
+                  return url;
+              }
+
               public static String detectQualityLabel(String url) {
                   if (url == null) return "";
                   String lower = url.toLowerCase(Locale.ROOT);
-                  if (lower.contains("1080") || lower.contains("itag=137") || lower.contains("itag=248") || lower.contains("itag=299")) return "1080p FHD";
-                  if (lower.contains("720") || lower.contains("itag=22") || lower.contains("itag=136") || lower.contains("itag=247")) return "720p HD";
-                  if (lower.contains("480") || lower.contains("itag=135") || lower.contains("itag=244")) return "480p SD";
-                  if (lower.contains("360") || lower.contains("itag=18") || lower.contains("itag=134")) return "360p";
-                  if (lower.contains("itag=140") || lower.contains("mime=audio") || lower.endsWith(".m4a") || lower.endsWith(".mp3")) return "Audio HQ";
+                  if (lower.contains("itag=137") || lower.contains("itag=248") || lower.contains("itag=299") || lower.contains("itag=399") || lower.contains("1080")) return "1080p FHD";
+                  if (lower.contains("itag=22") || lower.contains("itag=136") || lower.contains("itag=247") || lower.contains("itag=298") || lower.contains("itag=398") || lower.contains("720")) return "720p HD";
+                  if (lower.contains("itag=135") || lower.contains("itag=244") || lower.contains("itag=397") || lower.contains("480")) return "480p SD";
+                  if (lower.contains("itag=18") || lower.contains("itag=134") || lower.contains("itag=243") || lower.contains("itag=396") || lower.contains("360")) return "360p";
+                  if (lower.contains("itag=140") || lower.contains("itag=251") || lower.contains("itag=250") || lower.contains("itag=249") || lower.contains("mime=audio") || lower.endsWith(".m4a") || lower.endsWith(".mp3")) return "Audio HQ";
                   if (lower.contains(".m3u8")) return "HLS Stream";
                   return "";
               }
@@ -2713,6 +2767,15 @@ jobs:
                               probe.disconnect();
                               throw new IllegalStateException("انتهت صلاحية الرابط (" + code + ") — اضغط على المهمة لتحديث الرابط واستكمال التحميل");
                           }
+                          String contentType = probe.getContentType();
+                          String lowerFile = (task.fileName != null) ? task.fileName.toLowerCase(java.util.Locale.ROOT) : "";
+                          boolean expectsBinaryMedia = lowerFile.endsWith(".mp4") || lowerFile.endsWith(".mkv")
+                                  || lowerFile.endsWith(".webm") || lowerFile.endsWith(".mp3") || lowerFile.endsWith(".m4a")
+                                  || lowerFile.endsWith(".apk") || lowerFile.endsWith(".zip");
+                          if (expectsBinaryMedia && contentType != null && contentType.toLowerCase(java.util.Locale.ROOT).contains("text/html")) {
+                              probe.disconnect();
+                              throw new IllegalStateException("الرابط صفحة ويب وليس ملف فيديو مباشر — شغّل الفيديو لثانيتين ثم اضغط الزر الذهبي");
+                          }
 
                           long contentLength = -1;
                           boolean supportsRanges = (code == HttpURLConnection.HTTP_PARTIAL);
@@ -2873,6 +2936,11 @@ jobs:
                           } else if (!errors.isEmpty()) {
                               task.status = DownloadTask.STATUS_FAILED;
                               task.errorMessage = errors.get(0).getMessage();
+                          } else if (task.downloadedBytes < 2048) {
+                              File tinyFile = new File(task.filePath);
+                              if (tinyFile.exists()) tinyFile.delete();
+                              task.status = DownloadTask.STATUS_FAILED;
+                              task.errorMessage = "حجم الملف المستلم صغير جداً (" + task.downloadedBytes + " B) — شغّل الفيديو في المتصفح ثم أعد المحاولة";
                           } else {
                               if (task.totalBytes <= 0) task.totalBytes = task.downloadedBytes;
                               task.status = DownloadTask.STATUS_COMPLETED;
@@ -3587,6 +3655,9 @@ jobs:
               private volatile String activeWatchedAudioUrl = "";
               private volatile String currentPageTitle = "";
               private volatile String currentPageThumb = "";
+              private volatile String currentOpenYouTubeId = "";
+              private volatile String pendingAutoDownloadYouTubeId = "";
+              private final Map<String, String> capturedStreamsByQuality = new LinkedHashMap<>();
 
               private Button btnVpnPower;
               private TextView tvVpnSubtitle, tvVpnTimer, tvVpnRx, tvVpnTx, tvBlockedAdsCount, tvSelectedServer;
@@ -4101,6 +4172,14 @@ jobs:
                                   .show();
                           return;
                       }
+                      if (AdBlocker.isYouTubeWatchUrl(pageUrl)) {
+                          WebView curWv = getCurrentWebView();
+                          if (curWv != null) {
+                              curWv.evaluateJavascript("javascript:(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}if(window._novaRescan)window._novaRescan();})()", null);
+                          }
+                          Toast.makeText(this, "⏳ شغّل الفيديو لثانيتين ليلتقط المحرك رابط البث المباشر...", Toast.LENGTH_LONG).show();
+                          return;
+                      }
                       targetStream = pageUrl;
                   }
 
@@ -4173,9 +4252,37 @@ jobs:
 
                               String downloadUrl = (item.streamDownloadUrl != null && !item.streamDownloadUrl.isEmpty())
                                       ? item.streamDownloadUrl : item.url;
+                              downloadUrl = AdBlocker.cleanStreamUrl(downloadUrl);
 
-                              if (item.isVideo && (which == 4 || which == 5) && !activeWatchedAudioUrl.isEmpty()) {
-                                  downloadUrl = activeWatchedAudioUrl;
+                              // إذا كان الرابط صفحة يوتيوب ولم يُلتقط بثها المباشر بعد، افتح الفيديو تلقائياً لالتقاط البث الحقيقي
+                              if (AdBlocker.isYouTubeWatchUrl(downloadUrl)) {
+                                  String vid = AdBlocker.extractYouTubeVideoId(downloadUrl);
+                                  if (!vid.isEmpty() && vid.equals(currentOpenYouTubeId) && !activeWatchedVideoUrl.isEmpty()) {
+                                      downloadUrl = activeWatchedVideoUrl;
+                                  } else {
+                                      pendingAutoDownloadYouTubeId = vid;
+                                      Toast.makeText(this, "⏳ جاري فتح الفيديو لالتقاط رابط التحميل المباشر...", Toast.LENGTH_LONG).show();
+                                      loadUrlOrSearch(downloadUrl);
+                                      return;
+                                  }
+                              }
+
+                              // اختيار المسار المطابق للدقة المطلوبة إن وجد في المسارات الملتقطة
+                              if (item.isVideo) {
+                                  if (which == 0 && capturedStreamsByQuality.containsKey("1080p")) {
+                                      downloadUrl = capturedStreamsByQuality.get("1080p");
+                                  } else if (which == 1 && capturedStreamsByQuality.containsKey("720p")) {
+                                      downloadUrl = capturedStreamsByQuality.get("720p");
+                                  } else if (which == 2 && capturedStreamsByQuality.containsKey("480p")) {
+                                      downloadUrl = capturedStreamsByQuality.get("480p");
+                                  } else if (which == 3 && capturedStreamsByQuality.containsKey("360p")) {
+                                      downloadUrl = capturedStreamsByQuality.get("360p");
+                                  } else if ((which == 4 || which == 5) && !activeWatchedAudioUrl.isEmpty()) {
+                                      downloadUrl = activeWatchedAudioUrl;
+                                  } else if (capturedStreamsByQuality.containsKey("best") && downloadUrl.contains("googlevideo.com")) {
+                                      // الإبقاء على أفضل رابط بث نظيف ملتقط
+                                      downloadUrl = AdBlocker.cleanStreamUrl(downloadUrl);
+                                  }
                               }
 
                               WebView wv = getCurrentWebView();
@@ -4204,7 +4311,11 @@ jobs:
                   public void onVideoPlaybackState(final boolean isPlaying, final String activeSrc) {
                       ProxyHelper.setLiveStreamActive(isPlaying);
                       if (activeSrc != null && activeSrc.startsWith("http") && !activeSrc.startsWith("blob:")) {
-                          activeWatchedVideoUrl = activeSrc;
+                          String cleaned = AdBlocker.cleanStreamUrl(activeSrc);
+                          if (!AdBlocker.isYouTubeWatchUrl(cleaned)) {
+                              activeWatchedVideoUrl = cleaned;
+                              capturedStreamsByQuality.put("best", cleaned);
+                          }
                       }
                       runOnUiThread(() -> {
                           updateSpeedModeUI();
@@ -4702,10 +4813,12 @@ jobs:
                           tab.url = pageUrl;
                           ProxyHelper.setLiveStreamActive(false);
                           smartPageCatalog.clear();
+                          capturedStreamsByQuality.clear();
                           activeWatchedVideoUrl = "";
                           activeWatchedAudioUrl = "";
                           currentPageTitle = "";
                           currentPageThumb = "";
+                          currentOpenYouTubeId = AdBlocker.extractYouTubeVideoId(pageUrl);
                           if (getCurrentWebView() == view) {
                               showHomeDashboard(false);
                               etUrl.setText(pageUrl);
@@ -4748,6 +4861,13 @@ jobs:
                           super.doUpdateVisitedHistory(view, url, isReload);
                           tab.url = url;
                           if (getCurrentWebView() == view && url != null && !HOME_URL.equals(url)) {
+                              String newYtId = AdBlocker.extractYouTubeVideoId(url);
+                              if (!newYtId.isEmpty() && !newYtId.equals(currentOpenYouTubeId)) {
+                                  currentOpenYouTubeId = newYtId;
+                                  capturedStreamsByQuality.clear();
+                                  activeWatchedVideoUrl = "";
+                                  activeWatchedAudioUrl = "";
+                              }
                               showHomeDashboard(false);
                               etUrl.setText(url);
                               ensureGoldenButtonVisible();
@@ -4833,17 +4953,42 @@ jobs:
                   }
               }
 
-              private void onNetworkStreamIntercepted(String mediaUrl) {
+              private void onNetworkStreamIntercepted(String rawMediaUrl) {
+                  String mediaUrl = AdBlocker.cleanStreamUrl(rawMediaUrl);
+                  if (mediaUrl.isEmpty() || AdBlocker.isYouTubeWatchUrl(mediaUrl)) return;
+
                   String lower = mediaUrl.toLowerCase(Locale.ROOT);
                   boolean isAudio = lower.contains(".mp3") || lower.contains(".m4a") || lower.contains(".aac")
-                          || lower.contains("itag=140") || lower.contains("mime=audio");
+                          || lower.contains("itag=140") || lower.contains("itag=251")
+                          || lower.contains("itag=250") || lower.contains("itag=249")
+                          || lower.contains("mime=audio");
+                  String quality = AdBlocker.detectQualityLabel(mediaUrl);
+
                   if (isAudio) {
                       activeWatchedAudioUrl = mediaUrl;
+                      capturedStreamsByQuality.put("audio", mediaUrl);
                   } else {
-                      activeWatchedVideoUrl = mediaUrl;
+                      boolean isMuxedMp4 = lower.contains("itag=18") || lower.contains("itag=22")
+                              || (!lower.contains("googlevideo.com") && !lower.contains(".m3u8"));
+                      if (activeWatchedVideoUrl.isEmpty() || isMuxedMp4 || !activeWatchedVideoUrl.contains("itag=18")) {
+                          activeWatchedVideoUrl = mediaUrl;
+                      }
+                      capturedStreamsByQuality.put("best", activeWatchedVideoUrl);
+                      if (quality.contains("1080")) capturedStreamsByQuality.put("1080p", mediaUrl);
+                      else if (quality.contains("720")) capturedStreamsByQuality.put("720p", mediaUrl);
+                      else if (quality.contains("480")) capturedStreamsByQuality.put("480p", mediaUrl);
+                      else if (quality.contains("360")) capturedStreamsByQuality.put("360p", mediaUrl);
                   }
 
-                  String quality = AdBlocker.detectQualityLabel(mediaUrl);
+                  // ربط البث المباشر ببطاقة الفيديو المفتوح حالياً في القائمة الذكية
+                  if (!currentOpenYouTubeId.isEmpty() && !isAudio) {
+                      MediaItem pageCard = smartPageCatalog.get("yt_page_" + currentOpenYouTubeId);
+                      if (pageCard != null) {
+                          pageCard.streamDownloadUrl = activeWatchedVideoUrl;
+                          if (!quality.isEmpty()) pageCard.qualityBadge = quality;
+                      }
+                  }
+
                   String key = AdBlocker.normalizeStreamKey(mediaUrl);
                   if (!smartPageCatalog.containsKey(key)) {
                       String title = !currentPageTitle.isEmpty() ? currentPageTitle : URLUtil.guessFileName(mediaUrl, null, null);
@@ -4857,10 +5002,20 @@ jobs:
                       triggerGoldenButtonShake();
                   } else {
                       MediaItem existing = smartPageCatalog.get(key);
-                      if (existing != null && !isAudio) {
+                      if (existing != null) {
+                          existing.url = mediaUrl;
                           existing.streamDownloadUrl = mediaUrl;
                           if (!quality.isEmpty()) existing.qualityBadge = quality;
                       }
+                  }
+
+                  // إذا كان المستخدم قد اختار فيديو يوتيوب لفتحه تلقائياً للتحميل، افتح نافذة الجودة فور التقاط البث
+                  if (!pendingAutoDownloadYouTubeId.isEmpty() && pendingAutoDownloadYouTubeId.equals(currentOpenYouTubeId) && !isAudio) {
+                      pendingAutoDownloadYouTubeId = "";
+                      String t = !currentPageTitle.isEmpty() ? currentPageTitle : "YouTube_Video";
+                      MediaItem readyItem = new MediaItem(activeWatchedVideoUrl, t, currentPageThumb, "🎬 فيديو يوتيوب جاهز", "mp4", "جاهز للتنزيل", "video", true);
+                      readyItem.qualityBadge = quality;
+                      showFormatAndQualityPicker(readyItem);
                   }
               }
 
