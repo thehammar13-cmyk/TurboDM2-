@@ -954,6 +954,19 @@ jobs:
                                       android:textStyle="bold" />
 
                                   <TextView
+                                      android:id="@+id/btnDualSpeed"
+                                      android:layout_width="wrap_content"
+                                      android:layout_height="22dp"
+                                      android:layout_marginEnd="3dp"
+                                      android:background="@drawable/bg_pill_badge"
+                                      android:gravity="center"
+                                      android:paddingHorizontal="5dp"
+                                      android:text="1.25x"
+                                      android:textColor="@color/accent_blue"
+                                      android:textSize="8.5sp"
+                                      android:textStyle="bold" />
+
+                                  <TextView
                                       android:id="@+id/btnDualMute"
                                       android:layout_width="24dp"
                                       android:layout_height="24dp"
@@ -2562,13 +2575,19 @@ jobs:
           import java.util.LinkedHashMap;
           import java.util.List;
           import java.util.Map;
+          import java.util.concurrent.CompletableFuture;
           import java.util.concurrent.ConcurrentHashMap;
+          import java.util.concurrent.TimeUnit;
           import java.util.regex.Matcher;
           import java.util.regex.Pattern;
           import org.json.JSONArray;
           import org.json.JSONObject;
 
           public class YouTubeStreamResolver {
+              public interface WebViewInnerTubeBridge {
+                  void requestPlayerJsonFromWebView(String videoId, CompletableFuture<String> future);
+              }
+
               public static class ResolvedStreams {
                   public String title = "";
                   public String bestProgressiveUrl = "";
@@ -2618,11 +2637,16 @@ jobs:
                   }
               }
 
+              private static volatile WebViewInnerTubeBridge liveWebViewBridge = null;
               private static volatile String cachedVisitorData = "";
               private static volatile String cachedPlayerJsUrl = "";
-              private static volatile int cachedSts = 20042;
+              private static volatile int cachedSts = 20120;
               private static final Map<String, List<int[]>> CIPHER_OPS_CACHE = new ConcurrentHashMap<>();
               private static final Map<String, ResolvedStreams> WEBVIEW_CAPTURED_STREAMS = new ConcurrentHashMap<>();
+
+              public static void setLiveWebViewBridge(WebViewInnerTubeBridge bridge) {
+                  liveWebViewBridge = bridge;
+              }
 
               public static void cacheResolvedFromWebView(String videoId, ResolvedStreams streams) {
                   if (videoId != null && !videoId.isEmpty() && streams != null && (streams.hasAnyVideo() || !streams.audioUrl.isEmpty())) {
@@ -2630,18 +2654,30 @@ jobs:
                   }
               }
 
+              // تحديد ما إذا كان الرابط تابعاً لتطبيق أصلي (iOS / Android / VR) حيث يؤدي إرسال Referer أو Cookie المتصفح إلى حظر 403 فوراً
+              public static boolean isNativeAppStreamUrl(String url) {
+                  if (url == null) return false;
+                  return url.contains("googlevideo.com")
+                          && (url.contains("c=IOS")
+                          || url.contains("c=ANDROID")
+                          || url.contains("c=TVHTML5"));
+              }
+
               public static String getMatchingUserAgentForUrl(String url) {
                   if (url == null) {
                       return "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
                   }
                   if (url.contains("c=IOS")) {
-                      return "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)";
+                      return "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X)";
                   }
                   if (url.contains("c=ANDROID_VR")) {
-                      return "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip";
+                      return "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip";
+                  }
+                  if (url.contains("c=ANDROID_TESTSUITE")) {
+                      return "com.google.android.youtube/1.9 (Linux; U; Android 14; en_US) gzip";
                   }
                   if (url.contains("c=ANDROID")) {
-                      return "com.google.android.youtube/19.45.38 (Linux; U; Android 14; en_US) gzip";
+                      return "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip";
                   }
                   if (url.contains("c=TVHTML5")) {
                       return "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36";
@@ -2653,27 +2689,49 @@ jobs:
                   ResolvedStreams out = new ResolvedStreams();
                   if (videoId == null || videoId.trim().isEmpty()) return out;
 
+                  // 1. تحقق من الذاكرة الملتقطة مسبقاً
                   ResolvedStreams cached = WEBVIEW_CAPTURED_STREAMS.get(videoId);
                   if (cached != null && verifyStreamCandidate(cached.pickForQualityIndex(1), cookies)) {
                       return cached;
                   }
 
-                  ensureVisitorAndEmbedMetadata(videoId, cookies);
+                  // 2. محاولة الاستخراج من داخل WebView الحي (يحمل بصمة المتصفح الحقيقية وVISITOR_DATA)
+                  WebViewInnerTubeBridge bridge = liveWebViewBridge;
+                  if (bridge != null) {
+                      try {
+                          CompletableFuture<String> future = new CompletableFuture<>();
+                          bridge.requestPlayerJsonFromWebView(videoId, future);
+                          String rawJson = future.get(7, TimeUnit.SECONDS);
+                          if (rawJson != null && rawJson.startsWith("{")) {
+                              JSONObject obj = new JSONObject(rawJson);
+                              ResolvedStreams wvStreams = parseStreamingDataJson(obj, cookies);
+                              if (wvStreams != null && (wvStreams.hasAnyVideo() || !wvStreams.audioUrl.isEmpty())) {
+                                  if (verifyStreamCandidate(wvStreams.pickForQualityIndex(1), cookies)) {
+                                      WEBVIEW_CAPTURED_STREAMS.put(videoId, wvStreams);
+                                      return wvStreams;
+                                  }
+                              }
+                          }
+                      } catch (Exception ignored) {}
+                  }
+
+                  // 3. استخراج عبر عملاء InnerTube الأصليين (بدون إرسال كوكيز المتصفح المتعارضة)
+                  ensureVisitorAndEmbedMetadata(videoId);
 
                   String[][] clients = new String[][]{
-                          {"ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip", "Android", "12L"},
-                          {"TVHTML5", "7.20241113.10.00", "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36", "Tizen", "7.0"},
-                          {"IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)", "iPhone", "18.1"},
-                          {"WEB_EMBEDDED_PLAYER", "1.20241111.01.00", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", "Windows", "10.0"},
-                          {"ANDROID", "19.45.38", "com.google.android.youtube/19.45.38 (Linux; U; Android 14; en_US) gzip", "Android", "14"}
+                          {"ANDROID_VR", "1.61.48", "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip", "Android", "12L"},
+                          {"IOS", "20.03.02", "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X)", "iPhone", "18.2.1"},
+                          {"ANDROID_TESTSUITE", "1.9", "com.google.android.youtube/1.9 (Linux; U; Android 14; en_US) gzip", "Android", "14"},
+                          {"TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36", "Tizen", "7.0"},
+                          {"ANDROID", "20.03.35", "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip", "Android", "14"}
                   };
 
                   for (String[] c : clients) {
                       try {
-                          ResolvedStreams candidate = queryInnerTubePlayer(videoId, c[0], c[1], c[2], c[3], c[4], cookies);
+                          ResolvedStreams candidate = queryInnerTubePlayer(videoId, c[0], c[1], c[2], c[3], c[4]);
                           if (candidate != null && (candidate.hasAnyVideo() || !candidate.audioUrl.isEmpty())) {
                               String testUrl = candidate.pickForQualityIndex(1);
-                              if (verifyStreamCandidate(testUrl, cookies)) {
+                              if (verifyStreamCandidate(testUrl, null)) {
                                   WEBVIEW_CAPTURED_STREAMS.put(videoId, candidate);
                                   return candidate;
                               }
@@ -2681,12 +2739,24 @@ jobs:
                       } catch (Exception ignored) {}
                   }
 
+                  // 4. محاولة عبر صفحة المشاهدة وفك التشفير
                   try {
-                      ResolvedStreams htmlCandidate = resolveFromWatchHtml(videoId, cookies);
+                      ResolvedStreams htmlCandidate = resolveFromWatchHtml(videoId);
                       if (htmlCandidate != null && (htmlCandidate.hasAnyVideo() || !htmlCandidate.audioUrl.isEmpty())) {
-                          if (verifyStreamCandidate(htmlCandidate.pickForQualityIndex(1), cookies)) {
+                          if (verifyStreamCandidate(htmlCandidate.pickForQualityIndex(1), null)) {
                               WEBVIEW_CAPTURED_STREAMS.put(videoId, htmlCandidate);
                               return htmlCandidate;
+                          }
+                      }
+                  } catch (Exception ignored) {}
+
+                  // 5. محاولة احتياطية سريعة عبر واجهات Piped المفتوحة
+                  try {
+                      ResolvedStreams pipedCandidate = resolveFromPipedApi(videoId);
+                      if (pipedCandidate != null && (pipedCandidate.hasAnyVideo() || !pipedCandidate.audioUrl.isEmpty())) {
+                          if (verifyStreamCandidate(pipedCandidate.pickForQualityIndex(1), null)) {
+                              WEBVIEW_CAPTURED_STREAMS.put(videoId, pipedCandidate);
+                              return pipedCandidate;
                           }
                       }
                   } catch (Exception ignored) {}
@@ -2704,8 +2774,10 @@ jobs:
                       conn.setReadTimeout(7000);
                       conn.setInstanceFollowRedirects(true);
                       conn.setRequestProperty("User-Agent", getMatchingUserAgentForUrl(testUrl));
+                      conn.setRequestProperty("Accept", "*/*");
                       conn.setRequestProperty("Range", "bytes=0-2047");
-                      if (cookies != null && !cookies.isEmpty()) {
+                      // لا ترسل Cookie المتصفح إذا كان الرابط لعميل تطبيق أصلي
+                      if (!isNativeAppStreamUrl(testUrl) && cookies != null && !cookies.isEmpty()) {
                           conn.setRequestProperty("Cookie", cookies);
                       }
                       int code = conn.getResponseCode();
@@ -2728,11 +2800,57 @@ jobs:
                   }
               }
 
-              private static void ensureVisitorAndEmbedMetadata(String videoId, String cookies) {
+              private static ResolvedStreams resolveFromPipedApi(String videoId) {
+                  String[] instances = {
+                          "https://pipedapi.kavin.rocks/streams/",
+                          "https://pipedapi.adminforge.de/streams/",
+                          "https://api.piped.yt/streams/"
+                  };
+                  for (String base : instances) {
+                      try {
+                          String raw = httpGetString(base + videoId,
+                                  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+                          JSONObject json = new JSONObject(raw);
+                          ResolvedStreams res = new ResolvedStreams();
+                          res.title = json.optString("title", "");
+                          JSONArray videoStreams = json.optJSONArray("videoStreams");
+                          if (videoStreams != null) {
+                              for (int i = 0; i < videoStreams.length(); i++) {
+                                  JSONObject vs = videoStreams.optJSONObject(i);
+                                  if (vs == null) continue;
+                                  boolean videoOnly = vs.optBoolean("videoOnly", true);
+                                  String u = vs.optString("url", "");
+                                  String quality = vs.optString("quality", "");
+                                  if (u.isEmpty() || !u.startsWith("http")) continue;
+                                  if (!videoOnly) {
+                                      if (quality.contains("720")) {
+                                          res.url720p = u;
+                                          res.bestProgressiveUrl = u;
+                                      } else if (quality.contains("360") || quality.contains("480")) {
+                                          res.url360p = u;
+                                          if (res.bestProgressiveUrl.isEmpty()) res.bestProgressiveUrl = u;
+                                      } else if (res.bestProgressiveUrl.isEmpty()) {
+                                          res.bestProgressiveUrl = u;
+                                      }
+                                  }
+                              }
+                          }
+                          JSONArray audioStreams = json.optJSONArray("audioStreams");
+                          if (audioStreams != null && audioStreams.length() > 0) {
+                              JSONObject as = audioStreams.optJSONObject(0);
+                              if (as != null) res.audioUrl = as.optString("url", "");
+                          }
+                          if (res.hasAnyVideo() || !res.audioUrl.isEmpty()) return res;
+                      } catch (Exception ignored) {}
+                  }
+                  return null;
+              }
+
+              private static void ensureVisitorAndEmbedMetadata(String videoId) {
                   if (cachedVisitorData.isEmpty()) {
                       try {
                           String sw = httpGetString("https://www.youtube.com/sw.js_data",
-                                  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36", cookies);
+                                  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
                           Matcher m = Pattern.compile("\"(Cg[a-zA-Z0-9%_-]{16,})\"").matcher(sw);
                           if (m.find()) {
                               cachedVisitorData = m.group(1);
@@ -2742,7 +2860,7 @@ jobs:
                   if (cachedPlayerJsUrl.isEmpty()) {
                       try {
                           String embedHtml = httpGetString("https://www.youtube.com/embed/" + videoId,
-                                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", cookies);
+                                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
                           Matcher mJs = Pattern.compile("(/s/player/[a-zA-Z0-9_-]+/player_ias\\.vflset/[a-zA-Z_-]+/base\\.js)").matcher(embedHtml);
                           if (mJs.find()) {
                               cachedPlayerJsUrl = "https://www.youtube.com" + mJs.group(1);
@@ -2761,16 +2879,13 @@ jobs:
                   }
               }
 
-              private static String httpGetString(String urlStr, String ua, String cookies) throws Exception {
+              private static String httpGetString(String urlStr, String ua) throws Exception {
                   HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                  conn.setConnectTimeout(9000);
-                  conn.setReadTimeout(12000);
+                  conn.setConnectTimeout(8000);
+                  conn.setReadTimeout(10000);
                   conn.setInstanceFollowRedirects(true);
                   conn.setRequestProperty("User-Agent", ua);
                   conn.setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
-                  if (cookies != null && !cookies.isEmpty()) {
-                      conn.setRequestProperty("Cookie", cookies);
-                  }
                   InputStream is = conn.getInputStream();
                   StringBuilder sb = new StringBuilder();
                   try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
@@ -2783,9 +2898,9 @@ jobs:
                   return sb.toString();
               }
 
-              private static ResolvedStreams resolveFromWatchHtml(String videoId, String cookies) throws Exception {
+              private static ResolvedStreams resolveFromWatchHtml(String videoId) throws Exception {
                   String html = httpGetString("https://www.youtube.com/watch?v=" + videoId + "&bpctr=9999999999&has_verified=1",
-                          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", cookies);
+                          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
                   int idx = html.indexOf("ytInitialPlayerResponse = ");
                   if (idx < 0) return null;
                   int start = html.indexOf('{', idx);
@@ -2811,18 +2926,18 @@ jobs:
                   }
                   if (end <= start) return null;
                   JSONObject json = new JSONObject(html.substring(start, end));
-                  return parseStreamingDataJson(json, cookies);
+                  return parseStreamingDataJson(json, null);
               }
 
               private static ResolvedStreams queryInnerTubePlayer(
                       String videoId, String clientName, String clientVersion,
-                      String userAgent, String osName, String osVersion, String cookies) throws Exception {
+                      String userAgent, String osName, String osVersion) throws Exception {
 
                   URL endpoint = new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false");
                   HttpURLConnection conn = (HttpURLConnection) endpoint.openConnection();
                   conn.setRequestMethod("POST");
-                  conn.setConnectTimeout(10000);
-                  conn.setReadTimeout(12000);
+                  conn.setConnectTimeout(9000);
+                  conn.setReadTimeout(11000);
                   conn.setDoOutput(true);
                   conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                   conn.setRequestProperty("User-Agent", userAgent);
@@ -2830,9 +2945,6 @@ jobs:
                   conn.setRequestProperty("X-YouTube-Client-Version", clientVersion);
                   if (!cachedVisitorData.isEmpty()) {
                       conn.setRequestProperty("X-Goog-Visitor-Id", cachedVisitorData);
-                  }
-                  if (cookies != null && !cookies.isEmpty()) {
-                      conn.setRequestProperty("Cookie", cookies);
                   }
 
                   JSONObject clientObj = new JSONObject();
@@ -2852,13 +2964,13 @@ jobs:
                       clientObj.put("deviceMake", "Oculus");
                       clientObj.put("deviceModel", "Quest 3");
                       clientObj.put("androidSdkVersion", 32);
-                  } else if ("ANDROID".equals(clientName)) {
+                  } else if ("ANDROID".equals(clientName) || "ANDROID_TESTSUITE".equals(clientName)) {
                       clientObj.put("androidSdkVersion", 34);
                   }
 
                   JSONObject contextObj = new JSONObject();
                   contextObj.put("client", clientObj);
-                  if ("WEB_EMBEDDED_PLAYER".equals(clientName)) {
+                  if ("TVHTML5_SIMPLY_EMBEDDED_PLAYER".equals(clientName)) {
                       JSONObject tp = new JSONObject();
                       tp.put("embedUrl", "https://www.youtube.com/");
                       contextObj.put("thirdParty", tp);
@@ -2896,7 +3008,7 @@ jobs:
                   conn.disconnect();
 
                   JSONObject json = new JSONObject(sb.toString());
-                  return parseStreamingDataJson(json, cookies);
+                  return parseStreamingDataJson(json, null);
               }
 
               public static ResolvedStreams parseStreamingDataJson(JSONObject json, String cookies) {
@@ -2913,7 +3025,7 @@ jobs:
                       for (int i = 0; i < formats.length(); i++) {
                           JSONObject f = formats.optJSONObject(i);
                           if (f == null) continue;
-                          String rawUrl = extractFormatPlayableUrl(f, cookies);
+                          String rawUrl = extractFormatPlayableUrl(f);
                           if (rawUrl.isEmpty() || AdBlocker.isSabrOrUmpUrl(rawUrl)) continue;
                           String cleanUrl = AdBlocker.cleanStreamUrl(rawUrl);
                           int height = f.optInt("height", 0);
@@ -2938,7 +3050,7 @@ jobs:
                       for (int i = 0; i < adaptive.length(); i++) {
                           JSONObject f = adaptive.optJSONObject(i);
                           if (f == null) continue;
-                          String rawUrl = extractFormatPlayableUrl(f, cookies);
+                          String rawUrl = extractFormatPlayableUrl(f);
                           if (rawUrl.isEmpty() || AdBlocker.isSabrOrUmpUrl(rawUrl)) continue;
                           String cleanUrl = AdBlocker.cleanStreamUrl(rawUrl);
                           String mime = f.optString("mimeType", "").toLowerCase();
@@ -2974,7 +3086,7 @@ jobs:
                   return res;
               }
 
-              private static String extractFormatPlayableUrl(JSONObject f, String cookies) {
+              private static String extractFormatPlayableUrl(JSONObject f) {
                   String direct = f.optString("url", "");
                   if (!direct.isEmpty() && direct.startsWith("http")) {
                       return direct;
@@ -2997,7 +3109,7 @@ jobs:
                       if (sp == null || sp.isEmpty()) sp = "sig";
                       if (baseUrl == null || encSig == null) return "";
 
-                      String decSig = decipherSignatureWithPlayerJs(encSig, cookies);
+                      String decSig = decipherSignatureWithPlayerJs(encSig);
                       if (decSig == null || decSig.isEmpty()) return "";
                       String sep = baseUrl.contains("?") ? "&" : "?";
                       return baseUrl + sep + sp + "=" + Uri.encode(decSig);
@@ -3006,13 +3118,13 @@ jobs:
                   }
               }
 
-              private static String decipherSignatureWithPlayerJs(String sig, String cookies) {
+              private static String decipherSignatureWithPlayerJs(String sig) {
                   if (cachedPlayerJsUrl.isEmpty()) return "";
                   try {
                       List<int[]> ops = CIPHER_OPS_CACHE.get(cachedPlayerJsUrl);
                       if (ops == null) {
                           String js = httpGetString(cachedPlayerJsUrl,
-                                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", cookies);
+                                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
                           ops = parseCipherOperations(js);
                           if (ops != null && !ops.isEmpty()) {
                               CIPHER_OPS_CACHE.put(cachedPlayerJsUrl, ops);
@@ -3184,6 +3296,7 @@ jobs:
 
                       vpnInterface = builder.establish();
                       ProxyHelper.syncWebViewProxy(this);
+                  registerLiveYouTubeWebViewBridge();
 
                       isRunning = true;
                       connectedAtMs = System.currentTimeMillis();
@@ -3448,14 +3561,18 @@ jobs:
                   conn.setReadTimeout(20000);
                   conn.setInstanceFollowRedirects(true);
                   conn.setRequestProperty("User-Agent", com.novabrowser.app.utils.YouTubeStreamResolver.getMatchingUserAgentForUrl(task.url));
+                  conn.setRequestProperty("Accept", "*/*");
+                  conn.setRequestProperty("Accept-Encoding", "identity");
                   if (ProxyHelper.getSpeedMode(this) == ProxyHelper.SPEED_MODE_HOT) {
                       conn.setRequestProperty("Connection", "keep-alive");
                   }
-                  if (task.cookie != null && !task.cookie.isEmpty()) {
-                      conn.setRequestProperty("Cookie", task.cookie);
-                  }
-                  if (task.referer != null && !task.referer.isEmpty()) {
-                      conn.setRequestProperty("Referer", task.referer);
+                  if (!com.novabrowser.app.utils.YouTubeStreamResolver.isNativeAppStreamUrl(task.url)) {
+                      if (task.cookie != null && !task.cookie.isEmpty()) {
+                          conn.setRequestProperty("Cookie", task.cookie);
+                      }
+                      if (task.referer != null && !task.referer.isEmpty()) {
+                          conn.setRequestProperty("Referer", task.referer);
+                      }
                   }
                   return conn;
               }
@@ -3540,7 +3657,8 @@ jobs:
                           }
                           db.updateTask(task);
 
-                          int threadCount = (contentLength > 0 && supportsRanges) ? task.threads : 1;
+                          int maxAllowedThreads = (task.url != null && task.url.contains("googlevideo.com")) ? Math.min(4, task.threads) : task.threads;
+                          int threadCount = (contentLength > 0 && supportsRanges) ? maxAllowedThreads : 1;
                           ExecutorService segmentPool = Executors.newFixedThreadPool(threadCount);
                           CountDownLatch latch = new CountDownLatch(threadCount);
                           AtomicLong totalDownloaded = new AtomicLong(0);
@@ -4469,10 +4587,13 @@ jobs:
               private View dualMiniPlayerCard;
               private FrameLayout dualWebViewContainer;
               private WebView dualWebView;
-              private TextView tvDualPlayerTitle, btnDualMute;
+              private TextView tvDualPlayerTitle, btnDualMute, btnDualSpeed;
               private boolean isDualPlayerMuted = false;
               private boolean isDualPlayerExpanded = false;
+              private float dualPlaybackRate = 1.25f;
               private String currentDualVideoUrl = "";
+              private String currentDualOriginalUrl = "";
+              private final Map<String, java.util.concurrent.CompletableFuture<String>> pendingWebViewResolves = new java.util.concurrent.ConcurrentHashMap<>();
 
               private final List<String[]> speedDialSites = new ArrayList<>();
               private SpeedDialAdapter speedDialAdapter;
@@ -4792,6 +4913,39 @@ jobs:
                   mainHandler.post(this::ensureGoldenButtonVisible);
               }
 
+              private void registerLiveYouTubeWebViewBridge() {
+                  com.novabrowser.app.utils.YouTubeStreamResolver.setLiveWebViewBridge((videoId, future) -> {
+                      pendingWebViewResolves.put(videoId, future);
+                      runOnUiThread(() -> {
+                          WebView wv = getCurrentWebView();
+                          if (wv == null) {
+                              pendingWebViewResolves.remove(videoId);
+                              future.complete("");
+                              return;
+                          }
+                          String fetchJs = "javascript:(function(){" +
+                                  "try{" +
+                                  "  var apiKey=(window.ytcfg && window.ytcfg.get)?(window.ytcfg.get('INNERTUBE_API_KEY')||''):'';" +
+                                  "  var vis=(window.ytcfg && window.ytcfg.get)?(window.ytcfg.get('VISITOR_DATA')||''):'';" +
+                                  "  var url='https://www.youtube.com/youtubei/v1/player?prettyPrint=false'+(apiKey?('&key='+apiKey):'');" +
+                                  "  var body={" +
+                                  "    videoId:'" + videoId + "'," +
+                                  "    context:{client:{clientName:'ANDROID_VR',clientVersion:'1.61.48',deviceMake:'Oculus',deviceModel:'Quest 3',osName:'Android',osVersion:'12L',androidSdkVersion:32,hl:'ar',gl:'YE',visitorData:vis}}," +
+                                  "    contentCheckOk:true,racyCheckOk:true" +
+                                  "  };" +
+                                  "  var hdrs={'Content-Type':'application/json'};" +
+                                  "  if(vis) hdrs['X-Goog-Visitor-Id']=vis;" +
+                                  "  fetch(url,{method:'POST',headers:hdrs,body:JSON.stringify(body)})" +
+                                  "    .then(function(r){return r.text();})" +
+                                  "    .then(function(txt){if(window.NovaBridge)NovaBridge.onWebViewInnerTubeResponse('" + videoId + "',txt);})" +
+                                  "    .catch(function(){if(window.NovaBridge)NovaBridge.onWebViewInnerTubeResponse('" + videoId + "','');});" +
+                                  "}catch(e){if(window.NovaBridge)NovaBridge.onWebViewInnerTubeResponse('" + videoId + "','');}" +
+                                  "})()";
+                          wv.evaluateJavascript(fetchJs, null);
+                      });
+                  });
+              }
+
               // ==================== المشغل الثاني المزدوج داخل نفس الصفحة ====================
               @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
               private void initDualMiniPlayer() {
@@ -4799,10 +4953,34 @@ jobs:
                   dualWebViewContainer = findViewById(R.id.dualWebViewContainer);
                   tvDualPlayerTitle = findViewById(R.id.tvDualPlayerTitle);
                   btnDualMute = findViewById(R.id.btnDualMute);
+                  btnDualSpeed = findViewById(R.id.btnDualSpeed);
 
                   if (dualMiniPlayerCard == null) return;
 
                   findViewById(R.id.btnDualClose).setOnClickListener(v -> closeDualMiniPlayer());
+
+                  if (btnDualSpeed != null) {
+                      btnDualSpeed.setOnClickListener(v -> {
+                          if (Math.abs(dualPlaybackRate - 1.25f) < 0.05f) {
+                              dualPlaybackRate = 1.50f;
+                              btnDualSpeed.setText("1.50x");
+                          } else if (Math.abs(dualPlaybackRate - 1.50f) < 0.05f) {
+                              dualPlaybackRate = 1.75f;
+                              btnDualSpeed.setText("1.75x");
+                          } else if (Math.abs(dualPlaybackRate - 1.75f) < 0.05f) {
+                              dualPlaybackRate = 2.0f;
+                              btnDualSpeed.setText("2.0x");
+                          } else if (Math.abs(dualPlaybackRate - 2.0f) < 0.05f) {
+                              dualPlaybackRate = 1.0f;
+                              btnDualSpeed.setText("1.0x");
+                          } else {
+                              dualPlaybackRate = 1.25f;
+                              btnDualSpeed.setText("1.25x");
+                          }
+                          injectDualPlayerAutoPlayJs(dualWebView);
+                          Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + btnDualSpeed.getText(), Toast.LENGTH_SHORT).show();
+                      });
+                  }
 
                   btnDualMute.setOnClickListener(v -> {
                       isDualPlayerMuted = !isDualPlayerMuted;
@@ -4815,8 +4993,8 @@ jobs:
                   });
 
                   findViewById(R.id.btnDualSwap).setOnClickListener(v -> {
-                      if (!currentDualVideoUrl.isEmpty()) {
-                          String urlToMain = currentDualVideoUrl;
+                      String urlToMain = !currentDualOriginalUrl.isEmpty() ? currentDualOriginalUrl : currentDualVideoUrl;
+                      if (!urlToMain.isEmpty()) {
                           closeDualMiniPlayer();
                           loadUrlOrSearch(urlToMain);
                       }
@@ -4867,24 +5045,34 @@ jobs:
                   if (targetUrl == null || targetUrl.trim().isEmpty()) return;
                   if (dualMiniPlayerCard == null || dualWebViewContainer == null) return;
 
-                  // 1. حماية المشغل الرئيسي من التوقف عند بدء تشغيل المشغل الثاني
+                  // 1. حماية المشغل الرئيسي ليبقى يعمل بسرعة 1.0x الطبيعية دون توقف
                   final WebView primaryWv = getCurrentWebView();
                   if (primaryWv != null) {
                       protectPrimaryPlayerFromPausing(primaryWv);
                   }
 
-                  // 2. تجهيز رابط الفيديو للمشغل الثاني
-                  String playUrl = targetUrl.trim();
-                  String ytId = AdBlocker.extractYouTubeVideoId(playUrl);
+                  // 2. تجهيز رابط الفيديو للمشغل الثاني وضبط السرعة الافتراضية على 1.25x
+                  String rawUrl = targetUrl.trim();
+                  currentDualOriginalUrl = rawUrl;
+                  String playUrl = rawUrl;
+                  final String ytId = AdBlocker.extractYouTubeVideoId(rawUrl);
                   if (!ytId.isEmpty()) {
-                      playUrl = "https://m.youtube.com/watch?v=" + ytId;
+                      currentDualOriginalUrl = "https://m.youtube.com/watch?v=" + ytId;
+                      playUrl = "https://www.youtube.com/embed/" + ytId + "?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1";
                   }
                   currentDualVideoUrl = playUrl;
+
+                  if (dualPlaybackRate <= 1.01f) {
+                      dualPlaybackRate = 1.25f;
+                  }
+                  if (btnDualSpeed != null) {
+                      btnDualSpeed.setText(String.format(Locale.US, "%.2fx", dualPlaybackRate));
+                  }
 
                   String displayTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "مشغل 2";
                   tvDualPlayerTitle.setText("🎬 " + displayTitle);
 
-                  // 3. إنشاء أو إعادة تهيئة WebView المشغل الثاني المستقل
+                  // 3. إنشاء WebView المشغل الثاني المستقل
                   if (dualWebView != null) {
                       dualWebView.stopLoading();
                       dualWebViewContainer.removeAllViews();
@@ -4902,9 +5090,11 @@ jobs:
                   ws.setUseWideViewPort(true);
                   ws.setMediaPlaybackRequiresUserGesture(false);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-                  ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36");
+                  ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
                   CookieManager.getInstance().setAcceptCookie(true);
                   CookieManager.getInstance().setAcceptThirdPartyCookies(dualWebView, true);
+
+                  final boolean[] fellBackToMobileWatch = new boolean[]{false};
 
                   dualWebView.setWebViewClient(new WebViewClient() {
                       @Nullable
@@ -4920,8 +5110,23 @@ jobs:
                       @Override
                       public void onPageFinished(WebView view, String url) {
                           injectDualPlayerAutoPlayJs(view);
-                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 900);
-                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 2200);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 500);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 1200);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 2500);
+                          if (!ytId.isEmpty() && !fellBackToMobileWatch[0] && url != null && url.contains("/embed/")) {
+                              mainHandler.postDelayed(() -> {
+                                  if (dualWebView == view && !fellBackToMobileWatch[0]) {
+                                      view.evaluateJavascript(
+                                              "(function(){var err=document.querySelector('.ytp-error,.ytp-error-content-wrap');return err?'ERR':'OK';})()",
+                                              val -> {
+                                                  if (val != null && val.contains("ERR") && !fellBackToMobileWatch[0]) {
+                                                      fellBackToMobileWatch[0] = true;
+                                                      view.loadUrl("https://m.youtube.com/watch?v=" + ytId);
+                                                  }
+                                              });
+                                  }
+                              }, 1800);
+                          }
                           if (primaryWv != null) {
                               resumePrimaryPlayerIfNeeded(primaryWv);
                           }
@@ -4936,14 +5141,20 @@ jobs:
                   dualMiniPlayerCard.bringToFront();
                   ensureGoldenButtonVisible();
 
-                  Toast.makeText(this, "🎬 تم تشغيل المشغل الثاني في نفس الصفحة", Toast.LENGTH_SHORT).show();
-                  dualWebView.loadUrl(playUrl);
+                  Toast.makeText(this, "🎬 تم تشغيل المشغل الثاني بسرعة " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
+                  if (!ytId.isEmpty()) {
+                      java.util.Map<String, String> headers = new java.util.HashMap<>();
+                      headers.put("Referer", "https://www.youtube.com/");
+                      dualWebView.loadUrl(playUrl, headers);
+                  } else {
+                      dualWebView.loadUrl(playUrl);
+                  }
 
-                  // متابعة استمرار المشغل الرئيسي أثناء تحميل المشغل الثاني
+                  // ضمان استمرار المشغل الرئيسي بسرعة 1.0x دون انقطاع
                   if (primaryWv != null) {
-                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 600);
-                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 1600);
-                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 3000);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 500);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 1400);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 2800);
                   }
               }
 
@@ -4956,6 +5167,7 @@ jobs:
                           "var vids=document.querySelectorAll('video,audio');" +
                           "for(var i=0;i<vids.length;i++){" +
                           "  var v=vids[i];" +
+                          "  v.playbackRate=1.0;" +
                           "  if(!v.paused){" +
                           "    v._novaKeepPlaying=true;" +
                           "    v._novaUserPaused=false;" +
@@ -4967,7 +5179,7 @@ jobs:
                           "      v.addEventListener('pause',function(){" +
                           "        if(this._novaKeepPlaying && !this._novaUserPaused){" +
                           "          var self=this;" +
-                          "          setTimeout(function(){if(self._novaKeepPlaying && !self._novaUserPaused){self.play().catch(function(){});}},120);" +
+                          "          setTimeout(function(){if(self._novaKeepPlaying && !self._novaUserPaused){self.play().catch(function(){});}},110);" +
                           "        }" +
                           "      });" +
                           "    }" +
@@ -4991,29 +5203,51 @@ jobs:
               }
 
               private void injectDualPlayerAutoPlayJs(WebView wv) {
+                  if (wv == null) return;
                   String js = "javascript:(function(){" +
+                          "window._novaDualRate=" + dualPlaybackRate + ";" +
+                          "window._novaDualMuted=" + isDualPlayerMuted + ";" +
                           "try{" +
                           "  Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
                           "  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
                           "}catch(e){}" +
-                          "var vids=document.querySelectorAll('video');" +
-                          "for(var i=0;i<vids.length;i++){" +
-                          "  var v=vids[i];" +
-                          "  v.setAttribute('playsinline','true');" +
-                          "  v.setAttribute('webkit-playsinline','true');" +
-                          "  v.muted=" + isDualPlayerMuted + ";" +
-                          "  if(v.paused){v.play().catch(function(){});}" +
+                          "function enforceDualPlayer(){" +
+                          "  var rate=window._novaDualRate||1.25;" +
+                          "  var muted=!!window._novaDualMuted;" +
+                          "  var vids=document.querySelectorAll('video');" +
+                          "  for(var i=0;i<vids.length;i++){" +
+                          "    var v=vids[i];" +
+                          "    v.setAttribute('playsinline','true');" +
+                          "    v.setAttribute('webkit-playsinline','true');" +
+                          "    v.muted=muted;" +
+                          "    if(Math.abs(v.playbackRate-rate)>0.02){v.playbackRate=rate;}" +
+                          "    if(!v._novaDualHooked){" +
+                          "      v._novaDualHooked=true;" +
+                          "      v.addEventListener('play',function(){this.playbackRate=window._novaDualRate||1.25;});" +
+                          "      v.addEventListener('playing',function(){this.playbackRate=window._novaDualRate||1.25;});" +
+                          "      v.addEventListener('loadedmetadata',function(){this.playbackRate=window._novaDualRate||1.25;this.play().catch(function(){});});" +
+                          "      v.addEventListener('ratechange',function(){var r=window._novaDualRate||1.25;if(Math.abs(this.playbackRate-r)>0.02)this.playbackRate=r;});" +
+                          "    }" +
+                          "    if(v.paused && !v._novaManualPause){v.play().catch(function(){});}" +
+                          "  }" +
+                          "  var playBtns=document.querySelectorAll('.ytp-large-play-button,.ytp-cued-thumbnail-overlay,.vjs-big-play-button,.plyr__control--overlaid,[aria-label*=\"Play\"],[aria-label*=\"تشغيل\"]');" +
+                          "  for(var p=0;p<playBtns.length;p++){try{playBtns[p].click();}catch(e){}}" +
+                          "  if(!muted){" +
+                          "    var unmuteBtn=document.querySelector('.ytp-unmute,button[aria-label*=\"إلغاء كتم\"],button[aria-label*=\"Unmute\"]');" +
+                          "    if(unmuteBtn){try{unmuteBtn.click();}catch(e){}}" +
+                          "  }" +
                           "}" +
-                          "var playBtns=document.querySelectorAll('.ytp-large-play-button,.vjs-big-play-button,.plyr__control--overlaid,[aria-label*=\"Play\"],[aria-label*=\"تشغيل\"]');" +
-                          "for(var p=0;p<playBtns.length;p++){try{playBtns[p].click();}catch(e){}}" +
-                          "var unmuteBtn=document.querySelector('.ytp-unmute,button[aria-label*=\"إلغاء كتم\"],button[aria-label*=\"Unmute\"]');" +
-                          "if(unmuteBtn && !" + isDualPlayerMuted + "){try{unmuteBtn.click();}catch(e){}}" +
+                          "enforceDualPlayer();" +
+                          "if(!window._novaDualKeeper){" +
+                          "  window._novaDualKeeper=setInterval(enforceDualPlayer,350);" +
+                          "}" +
                           "})()";
                   wv.evaluateJavascript(js, null);
               }
 
               private void closeDualMiniPlayer() {
                   currentDualVideoUrl = "";
+                  currentDualOriginalUrl = "";
                   if (dualWebView != null) {
                       dualWebView.stopLoading();
                       if (dualWebViewContainer != null) dualWebViewContainer.removeAllViews();
@@ -5580,6 +5814,14 @@ jobs:
                   @JavascriptInterface
                   public void onLongPressVideoUrl(final String videoUrl, final String videoTitle) {
                       runOnUiThread(() -> openDualMiniPlayer(videoUrl, videoTitle));
+                  }
+
+                  @JavascriptInterface
+                  public void onWebViewInnerTubeResponse(final String videoId, final String jsonResponse) {
+                      java.util.concurrent.CompletableFuture<String> fut = pendingWebViewResolves.remove(videoId);
+                      if (fut != null) {
+                          fut.complete(jsonResponse != null ? jsonResponse : "");
+                      }
                   }
 
                   @JavascriptInterface
