@@ -3296,7 +3296,6 @@ jobs:
 
                       vpnInterface = builder.establish();
                       ProxyHelper.syncWebViewProxy(this);
-                  registerLiveYouTubeWebViewBridge();
 
                       isRunning = true;
                       connectedAtMs = System.currentTimeMillis();
