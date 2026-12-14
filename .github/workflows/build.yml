@@ -588,7 +588,7 @@ jobs:
                       <LinearLayout
                           android:id="@+id/topBar"
                           android:layout_width="match_parent"
-                          android:layout_height="56dp"
+                          android:layout_height="46dp"
                           android:layout_alignParentTop="true"
                           android:background="@color/bg_primary"
                           android:gravity="center_vertical"
@@ -598,8 +598,8 @@ jobs:
 
                           <ImageButton
                               android:id="@+id/btnHome"
-                              android:layout_width="38dp"
-                              android:layout_height="38dp"
+                              android:layout_width="32dp"
+                              android:layout_height="32dp"
                               android:background="?attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Home"
                               android:src="@drawable/ic_home" />
@@ -607,8 +607,8 @@ jobs:
                           <!-- كبسولة البحث والعنوان مع أيقونة الإعدادات ومؤشر السرعة الحي -->
                           <LinearLayout
                               android:layout_width="0dp"
-                              android:layout_height="42dp"
-                              android:layout_marginHorizontal="6dp"
+                              android:layout_height="36dp"
+                              android:layout_marginHorizontal="5dp"
                               android:layout_weight="1"
                               android:background="@drawable/bg_url_bar"
                               android:gravity="center_vertical"
@@ -618,8 +618,8 @@ jobs:
 
                               <ImageButton
                                   android:id="@+id/btnUrlFilter"
-                                  android:layout_width="26dp"
-                                  android:layout_height="26dp"
+                                  android:layout_width="22dp"
+                                  android:layout_height="22dp"
                                   android:background="?attr/selectableItemBackgroundBorderless"
                                   android:contentDescription="Quick Settings"
                                   android:src="@drawable/ic_sliders" />
@@ -628,7 +628,7 @@ jobs:
                                   android:id="@+id/etUrl"
                                   android:layout_width="0dp"
                                   android:layout_height="match_parent"
-                                  android:layout_marginHorizontal="6dp"
+                                  android:layout_marginHorizontal="5dp"
                                   android:layout_weight="1"
                                   android:background="@android:color/transparent"
                                   android:gravity="center_vertical|start"
@@ -638,7 +638,7 @@ jobs:
                                   android:singleLine="true"
                                   android:textColor="@color/text_primary"
                                   android:textColorHint="@color/text_secondary"
-                                  android:textSize="13sp" />
+                                  android:textSize="11.5sp" />
 
                               <TextView
                                   android:id="@+id/tvNetSpeedMini"
@@ -648,33 +648,33 @@ jobs:
                                   android:lineSpacingExtra="-2dp"
                                   android:text="↓0K\n↑0K"
                                   android:textColor="@color/accent_green"
-                                  android:textSize="9sp"
+                                  android:textSize="8sp"
                                   android:textStyle="bold" />
                           </LinearLayout>
 
                           <FrameLayout
                               android:id="@+id/btnTabsContainer"
-                              android:layout_width="36dp"
-                              android:layout_height="36dp"
+                              android:layout_width="32dp"
+                              android:layout_height="32dp"
                               android:background="?attr/selectableItemBackgroundBorderless">
 
                               <TextView
                                   android:id="@+id/tvTabCount"
-                                  android:layout_width="25dp"
-                                  android:layout_height="25dp"
+                                  android:layout_width="21dp"
+                                  android:layout_height="21dp"
                                   android:layout_gravity="center"
                                   android:background="@drawable/bg_tab_badge"
                                   android:gravity="center"
                                   android:text="1"
                                   android:textColor="@color/text_primary"
-                                  android:textSize="11sp"
+                                  android:textSize="9sp"
                                   android:textStyle="bold" />
                           </FrameLayout>
 
                           <ImageButton
                               android:id="@+id/btnBrowserMenu"
-                              android:layout_width="34dp"
-                              android:layout_height="38dp"
+                              android:layout_width="30dp"
+                              android:layout_height="32dp"
                               android:background="?attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Menu"
                               android:src="@drawable/ic_more" />
@@ -703,52 +703,52 @@ jobs:
                               <TextView
                                   android:id="@+id/btnSpeedModeBadge"
                                   android:layout_width="wrap_content"
-                                  android:layout_height="30dp"
-                                  android:layout_marginEnd="5dp"
+                                  android:layout_height="25dp"
+                                  android:layout_marginEnd="4dp"
                                   android:background="@drawable/bg_pill_badge"
                                   android:gravity="center"
-                                  android:paddingHorizontal="10dp"
+                                  android:paddingHorizontal="7dp"
                                   android:text="الوضع: عادي"
                                   android:textColor="@color/accent_blue"
-                                  android:textSize="11sp"
+                                  android:textSize="9.5sp"
                                   android:textStyle="bold" />
 
                               <TextView
                                   android:id="@+id/btnQualityBadge"
                                   android:layout_width="wrap_content"
-                                  android:layout_height="30dp"
-                                  android:layout_marginEnd="5dp"
+                                  android:layout_height="25dp"
+                                  android:layout_marginEnd="4dp"
                                   android:background="@drawable/bg_pill_badge"
                                   android:gravity="center"
-                                  android:paddingHorizontal="10dp"
+                                  android:paddingHorizontal="7dp"
                                   android:text="دقة: 240p-480p"
                                   android:textColor="@color/accent_gold"
-                                  android:textSize="11sp"
+                                  android:textSize="9.5sp"
                                   android:textStyle="bold" />
 
                               <TextView
                                   android:id="@+id/btnBgPlayBadge"
                                   android:layout_width="wrap_content"
-                                  android:layout_height="30dp"
-                                  android:layout_marginEnd="5dp"
+                                  android:layout_height="25dp"
+                                  android:layout_marginEnd="4dp"
                                   android:background="@drawable/bg_pill_badge"
                                   android:gravity="center"
-                                  android:paddingHorizontal="10dp"
+                                  android:paddingHorizontal="7dp"
                                   android:text="خلفية: مفعّل"
                                   android:textColor="@color/accent_green"
-                                  android:textSize="11sp"
+                                  android:textSize="9.5sp"
                                   android:textStyle="bold" />
 
                               <TextView
                                   android:id="@+id/btnVpnBadge"
                                   android:layout_width="wrap_content"
-                                  android:layout_height="30dp"
+                                  android:layout_height="25dp"
                                   android:background="@drawable/bg_pill_badge"
                                   android:gravity="center"
-                                  android:paddingHorizontal="10dp"
+                                  android:paddingHorizontal="7dp"
                                   android:text="متوقف: VPN"
                                   android:textColor="@color/text_secondary"
-                                  android:textSize="11sp"
+                                  android:textSize="9.5sp"
                                   android:textStyle="bold" />
                           </LinearLayout>
                       </HorizontalScrollView>
@@ -762,7 +762,7 @@ jobs:
                           android:gravity="center"
                           android:text="🔥 الخط الساخن نشط: أولوية قصوى للبث المباشر والتصفح"
                           android:textColor="#FCA5A5"
-                          android:textSize="10sp"
+                          android:textSize="9sp"
                           android:textStyle="bold"
                           android:visibility="gone" />
 
@@ -797,7 +797,7 @@ jobs:
                               android:singleLine="true"
                               android:textColor="@color/text_primary"
                               android:textColorHint="@color/text_secondary"
-                              android:textSize="12sp" />
+                              android:textSize="10.5sp" />
 
                           <Button
                               android:id="@+id/btnFindPrev"
@@ -845,8 +845,8 @@ jobs:
                                   android:background="@color/bg_primary"
                                   android:gravity="center_horizontal"
                                   android:orientation="vertical"
-                                  android:paddingHorizontal="16dp"
-                                  android:paddingTop="28dp">
+                                  android:paddingHorizontal="14dp"
+                                  android:paddingTop="20dp">
 
                                   <TextView
                                       android:id="@+id/tvHomeBrandTitle"
@@ -854,23 +854,23 @@ jobs:
                                       android:layout_height="wrap_content"
                                       android:text="Nova Pro"
                                       android:textColor="@color/accent_blue"
-                                      android:textSize="34sp"
+                                      android:textSize="25sp"
                                       android:textStyle="bold" />
 
                                   <TextView
                                       android:id="@+id/tvHomeBrandSubtitle"
                                       android:layout_width="wrap_content"
                                       android:layout_height="wrap_content"
-                                      android:layout_marginTop="6dp"
+                                      android:layout_marginTop="4dp"
                                       android:text="متصفح فائق السرعة • تحميل شامل • بث بلا تقطيع"
                                       android:textColor="@color/text_secondary"
-                                      android:textSize="13sp" />
+                                      android:textSize="9.5sp" />
 
                                   <LinearLayout
                                       android:layout_width="match_parent"
                                       android:layout_height="wrap_content"
-                                      android:layout_marginTop="28dp"
-                                      android:layout_marginBottom="12dp"
+                                      android:layout_marginTop="22dp"
+                                      android:layout_marginBottom="10dp"
                                       android:gravity="center_vertical"
                                       android:layoutDirection="rtl"
                                       android:orientation="horizontal">
@@ -881,19 +881,19 @@ jobs:
                                           android:layout_weight="1"
                                           android:text="الوصول السريع (Speed Dial)"
                                           android:textColor="@color/text_primary"
-                                          android:textSize="15sp"
+                                          android:textSize="11.5sp"
                                           android:textStyle="bold" />
 
                                       <TextView
                                           android:id="@+id/btnAddSpeedDial"
                                           android:layout_width="wrap_content"
-                                          android:layout_height="32dp"
+                                          android:layout_height="27dp"
                                           android:background="@drawable/bg_pill_badge"
                                           android:gravity="center"
-                                          android:paddingHorizontal="12dp"
+                                          android:paddingHorizontal="10dp"
                                           android:text="+ إضافة موقع"
                                           android:textColor="@color/accent_green"
-                                          android:textSize="12sp"
+                                          android:textSize="10.5sp"
                                           android:textStyle="bold" />
                                   </LinearLayout>
 
@@ -943,7 +943,7 @@ jobs:
                               android:gravity="center"
                               android:text="0"
                               android:textColor="#FFFFFF"
-                              android:textSize="10sp"
+                              android:textSize="9sp"
                               android:textStyle="bold" />
                       </FrameLayout>
 
@@ -951,7 +951,7 @@ jobs:
                       <LinearLayout
                           android:id="@+id/browserNavStrip"
                           android:layout_width="match_parent"
-                          android:layout_height="40dp"
+                          android:layout_height="35dp"
                           android:layout_alignParentBottom="true"
                           android:background="@color/bg_secondary"
                           android:gravity="center"
@@ -1005,7 +1005,7 @@ jobs:
                               android:layout_height="wrap_content"
                               android:text="Nova Shield VPN"
                               android:textColor="@color/text_primary"
-                              android:textSize="20sp"
+                              android:textSize="10.5sp"
                               android:textStyle="bold" />
 
                           <TextView
@@ -1015,7 +1015,7 @@ jobs:
                               android:layout_marginTop="4dp"
                               android:text="غير متصل • التصفح المباشر"
                               android:textColor="@color/text_secondary"
-                              android:textSize="13sp" />
+                              android:textSize="11.5sp" />
 
                           <Button
                               android:id="@+id/btnVpnPower"
@@ -1025,7 +1025,7 @@ jobs:
                               android:background="@drawable/bg_vpn_circle"
                               android:text="اتصال سريع\nCONNECT"
                               android:textColor="@color/text_primary"
-                              android:textSize="16sp"
+                              android:textSize="10.5sp"
                               android:textStyle="bold" />
 
                           <TextView
@@ -1034,7 +1034,7 @@ jobs:
                               android:layout_height="wrap_content"
                               android:text="00:00:00"
                               android:textColor="@color/accent_teal"
-                              android:textSize="16sp"
+                              android:textSize="10.5sp"
                               android:textStyle="bold" />
 
                           <LinearLayout
@@ -1057,7 +1057,7 @@ jobs:
                                       android:layout_height="wrap_content"
                                       android:text="البيانات المستلمة"
                                       android:textColor="@color/text_secondary"
-                                      android:textSize="11sp" />
+                                      android:textSize="9.5sp" />
 
                                   <TextView
                                       android:id="@+id/tvVpnRx"
@@ -1066,7 +1066,7 @@ jobs:
                                       android:layout_marginTop="4dp"
                                       android:text="0.0 MB"
                                       android:textColor="@color/accent_green"
-                                      android:textSize="15sp"
+                                      android:textSize="11.5sp"
                                       android:textStyle="bold" />
                               </LinearLayout>
 
@@ -1082,7 +1082,7 @@ jobs:
                                       android:layout_height="wrap_content"
                                       android:text="البيانات المرسلة"
                                       android:textColor="@color/text_secondary"
-                                      android:textSize="11sp" />
+                                      android:textSize="9.5sp" />
 
                                   <TextView
                                       android:id="@+id/tvVpnTx"
@@ -1091,7 +1091,7 @@ jobs:
                                       android:layout_marginTop="4dp"
                                       android:text="0.0 MB"
                                       android:textColor="@color/accent_purple"
-                                      android:textSize="15sp"
+                                      android:textSize="11.5sp"
                                       android:textStyle="bold" />
                               </LinearLayout>
 
@@ -1107,7 +1107,7 @@ jobs:
                                       android:layout_height="wrap_content"
                                       android:text="حظر NetShield"
                                       android:textColor="@color/text_secondary"
-                                      android:textSize="11sp" />
+                                      android:textSize="9.5sp" />
 
                                   <TextView
                                       android:id="@+id/tvBlockedAdsCount"
@@ -1116,7 +1116,7 @@ jobs:
                                       android:layout_marginTop="4dp"
                                       android:text="0 إعلان"
                                       android:textColor="@color/accent_orange"
-                                      android:textSize="15sp"
+                                      android:textSize="11.5sp"
                                       android:textStyle="bold" />
                               </LinearLayout>
                           </LinearLayout>
@@ -1134,7 +1134,7 @@ jobs:
                                   android:layout_height="wrap_content"
                                   android:text="بوابة الاتصال والخادم (Secure Core)"
                                   android:textColor="@color/text_secondary"
-                                  android:textSize="12sp" />
+                                  android:textSize="10.5sp" />
 
                               <TextView
                                   android:id="@+id/tvSelectedServer"
@@ -1143,7 +1143,7 @@ jobs:
                                   android:layout_marginTop="4dp"
                                   android:text="🇨🇭 سويسرا - Secure Core (DNS 1.1.1.1 + NetShield)"
                                   android:textColor="@color/text_primary"
-                                  android:textSize="14sp"
+                                  android:textSize="10.5sp"
                                   android:textStyle="bold" />
 
                               <LinearLayout
@@ -1161,7 +1161,7 @@ jobs:
                                       android:backgroundTint="@color/accent_purple"
                                       android:text="تغيير الخادم"
                                       android:textColor="@color/text_primary"
-                                      android:textSize="12sp" />
+                                      android:textSize="10.5sp" />
 
                                   <Button
                                       android:id="@+id/btnCustomProxy"
@@ -1172,7 +1172,7 @@ jobs:
                                       android:backgroundTint="@color/bg_secondary"
                                       android:text="إعداد Proxy مخصص"
                                       android:textColor="@color/accent_blue"
-                                      android:textSize="12sp" />
+                                      android:textSize="10.5sp" />
                               </LinearLayout>
                           </LinearLayout>
 
@@ -1190,7 +1190,7 @@ jobs:
                                   android:layout_height="42dp"
                                   android:text="مفتاح الإيقاف الطارئ (Kill Switch)"
                                   android:textColor="@color/text_primary"
-                                  android:textSize="14sp" />
+                                  android:textSize="10.5sp" />
 
                               <Switch
                                   android:id="@+id/swNetShield"
@@ -1199,7 +1199,7 @@ jobs:
                                   android:checked="true"
                                   android:text="درع NetShield لحظر الإعلانات والبرمجيات"
                                   android:textColor="@color/text_primary"
-                                  android:textSize="14sp" />
+                                  android:textSize="10.5sp" />
 
                               <Button
                                   android:id="@+id/btnLaunchExternalProton"
@@ -1209,7 +1209,7 @@ jobs:
                                   android:backgroundTint="@color/bg_secondary"
                                   android:text="فتح تطبيق Proton VPN الخارجي (إن وجد)"
                                   android:textColor="@color/accent_teal"
-                                  android:textSize="12sp" />
+                                  android:textSize="10.5sp" />
                           </LinearLayout>
                       </LinearLayout>
                   </ScrollView>
@@ -1242,7 +1242,7 @@ jobs:
                                   android:layout_height="wrap_content"
                                   android:text="1DM+ Turbo Engine (32 مسار)"
                                   android:textColor="@color/text_primary"
-                                  android:textSize="14sp"
+                                  android:textSize="10.5sp"
                                   android:textStyle="bold" />
 
                               <TextView
@@ -1251,7 +1251,7 @@ jobs:
                                   android:layout_height="wrap_content"
                                   android:text="استهلاك الجلسة: 0 MB"
                                   android:textColor="@color/accent_teal"
-                                  android:textSize="11sp" />
+                                  android:textSize="9.5sp" />
                           </LinearLayout>
 
                           <Button
@@ -1262,7 +1262,7 @@ jobs:
                               android:backgroundTint="@color/bg_card"
                               android:text="استيراد دفعي"
                               android:textColor="@color/accent_orange"
-                              android:textSize="11sp" />
+                              android:textSize="9.5sp" />
 
                           <ImageButton
                               android:id="@+id/btnAddDownload"
@@ -1288,7 +1288,7 @@ jobs:
                               android:backgroundTint="@color/bg_secondary"
                               android:text="⚖️ الباقة العادية"
                               android:textColor="@color/accent_blue"
-                              android:textSize="10sp"
+                              android:textSize="9sp"
                               android:textStyle="bold" />
 
                           <Button
@@ -1300,7 +1300,7 @@ jobs:
                               android:backgroundTint="@color/bg_secondary"
                               android:text="8 مسار"
                               android:textColor="@color/text_primary"
-                              android:textSize="10sp" />
+                              android:textSize="9sp" />
 
                           <Button
                               android:id="@+id/btnSpeedLimit"
@@ -1311,7 +1311,7 @@ jobs:
                               android:backgroundTint="@color/bg_secondary"
                               android:text="400 KB/s"
                               android:textColor="@color/accent_green"
-                              android:textSize="10sp" />
+                              android:textSize="9sp" />
 
                           <Button
                               android:id="@+id/btnAutoStop"
@@ -1322,7 +1322,7 @@ jobs:
                               android:backgroundTint="@color/bg_secondary"
                               android:text="مؤقت"
                               android:textColor="@color/accent_purple"
-                              android:textSize="10sp" />
+                              android:textSize="9sp" />
                       </LinearLayout>
 
                       <LinearLayout
@@ -1340,7 +1340,7 @@ jobs:
                               android:layout_weight="1"
                               android:text="Wi-Fi فقط"
                               android:textColor="@color/text_primary"
-                              android:textSize="11sp" />
+                              android:textSize="9.5sp" />
 
                           <Switch
                               android:id="@+id/swAuto1dmExternal"
@@ -1349,7 +1349,7 @@ jobs:
                               android:layout_weight="1.3"
                               android:text="تحويل تلقائي لـ 1DM+"
                               android:textColor="@color/accent_gold"
-                              android:textSize="11sp" />
+                              android:textSize="9.5sp" />
                       </LinearLayout>
 
                       <TextView
@@ -1360,7 +1360,7 @@ jobs:
                           android:padding="32dp"
                           android:text="لا توجد تحميلات نشطة.\nاضغط على الزر الذهبي العائم في المتصفح لاختيار التحميل الذكي أو المباشر."
                           android:textColor="@color/text_secondary"
-                          android:textSize="13sp"
+                          android:textSize="11.5sp"
                           android:visibility="gone" />
 
                       <androidx.recyclerview.widget.RecyclerView
@@ -1376,7 +1376,7 @@ jobs:
               <LinearLayout
                   android:id="@+id/unifiedBottomNav"
                   android:layout_width="match_parent"
-                  android:layout_height="56dp"
+                  android:layout_height="48dp"
                   android:layout_alignParentBottom="true"
                   android:background="@color/bg_secondary"
                   android:orientation="horizontal">
@@ -1391,8 +1391,8 @@ jobs:
                       android:orientation="vertical">
 
                       <ImageView
-                          android:layout_width="22dp"
-                          android:layout_height="22dp"
+                          android:layout_width="19dp"
+                          android:layout_height="19dp"
                           android:src="@drawable/ic_browser" />
 
                       <TextView
@@ -1401,7 +1401,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:text="المتصفح"
                           android:textColor="@color/accent_blue"
-                          android:textSize="11sp"
+                          android:textSize="9.5sp"
                           android:textStyle="bold" />
                   </LinearLayout>
 
@@ -1415,8 +1415,8 @@ jobs:
                       android:orientation="vertical">
 
                       <ImageView
-                          android:layout_width="22dp"
-                          android:layout_height="22dp"
+                          android:layout_width="19dp"
+                          android:layout_height="19dp"
                           android:src="@drawable/ic_vpn" />
 
                       <TextView
@@ -1425,7 +1425,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:text="درع VPN"
                           android:textColor="@color/text_secondary"
-                          android:textSize="11sp"
+                          android:textSize="9.5sp"
                           android:textStyle="bold" />
                   </LinearLayout>
 
@@ -1439,8 +1439,8 @@ jobs:
                       android:orientation="vertical">
 
                       <ImageView
-                          android:layout_width="22dp"
-                          android:layout_height="22dp"
+                          android:layout_width="19dp"
+                          android:layout_height="19dp"
                           android:src="@drawable/ic_download" />
 
                       <TextView
@@ -1449,7 +1449,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:text="1DM+ تحميل"
                           android:textColor="@color/text_secondary"
-                          android:textSize="11sp"
+                          android:textSize="9.5sp"
                           android:textStyle="bold" />
                   </LinearLayout>
               </LinearLayout>
@@ -1460,36 +1460,36 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="match_parent"
-              android:layout_height="112dp"
-              android:layout_margin="5dp"
+              android:layout_height="92dp"
+              android:layout_margin="4dp"
               android:background="@drawable/bg_speed_dial_card"
               android:foreground="?attr/selectableItemBackground"
               android:gravity="center"
               android:orientation="vertical"
-              android:padding="10dp">
+              android:padding="8dp">
 
               <TextView
                   android:id="@+id/tvSpeedDialLetter"
-                  android:layout_width="44dp"
-                  android:layout_height="44dp"
+                  android:layout_width="36dp"
+                  android:layout_height="36dp"
                   android:background="@drawable/bg_speed_dial_circle"
                   android:gravity="center"
                   android:text="G"
                   android:textColor="@color/accent_blue"
-                  android:textSize="18sp"
+                  android:textSize="11.5sp"
                   android:textStyle="bold" />
 
               <TextView
                   android:id="@+id/tvSpeedDialName"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="10dp"
+                  android:layout_marginTop="8dp"
                   android:ellipsize="end"
                   android:gravity="center"
                   android:singleLine="true"
                   android:text="Google"
                   android:textColor="@color/text_primary"
-                  android:textSize="13sp" />
+                  android:textSize="9.5sp" />
           </LinearLayout>
           EOF
 
@@ -1533,7 +1533,7 @@ jobs:
                           android:paddingVertical="2dp"
                           android:text="🎬 فيديو"
                           android:textColor="@color/accent_gold"
-                          android:textSize="10sp"
+                          android:textSize="9sp"
                           android:textStyle="bold" />
                   </FrameLayout>
 
@@ -1552,7 +1552,7 @@ jobs:
                           android:maxLines="2"
                           android:text="اسم الفيديو"
                           android:textColor="@color/text_primary"
-                          android:textSize="13sp"
+                          android:textSize="11.5sp"
                           android:textStyle="bold" />
 
                       <TextView
@@ -1563,7 +1563,7 @@ jobs:
                           android:singleLine="true"
                           android:text="الحجم: جاري الحساب..."
                           android:textColor="@color/accent_teal"
-                          android:textSize="11sp" />
+                          android:textSize="9.5sp" />
                   </LinearLayout>
 
                   <TextView
@@ -1575,7 +1575,7 @@ jobs:
                       android:paddingHorizontal="10dp"
                       android:text="الصيغ ⬇️"
                       android:textColor="@color/accent_gold"
-                      android:textSize="11sp"
+                      android:textSize="9.5sp"
                       android:textStyle="bold" />
               </LinearLayout>
           </androidx.cardview.widget.CardView>
@@ -1613,7 +1613,7 @@ jobs:
                           android:singleLine="true"
                           android:text="video_1080p.mp4"
                           android:textColor="@color/text_primary"
-                          android:textSize="14sp"
+                          android:textSize="10.5sp"
                           android:textStyle="bold" />
 
                       <TextView
@@ -1626,7 +1626,7 @@ jobs:
                           android:paddingVertical="2dp"
                           android:text="32T"
                           android:textColor="@color/accent_orange"
-                          android:textSize="11sp"
+                          android:textSize="9.5sp"
                           android:textStyle="bold" />
                   </LinearLayout>
 
@@ -1652,7 +1652,7 @@ jobs:
                           android:layout_weight="1"
                           android:text="0 MB / 0 MB • 0 KB/s"
                           android:textColor="@color/text_secondary"
-                          android:textSize="11sp" />
+                          android:textSize="9.5sp" />
 
                       <ImageButton
                           android:id="@+id/btnPauseResume"
@@ -1696,7 +1696,7 @@ jobs:
                       android:singleLine="true"
                       android:text="علامة تبويب جديدة"
                       android:textColor="@color/text_primary"
-                      android:textSize="14sp"
+                      android:textSize="10.5sp"
                       android:textStyle="bold" />
 
                   <TextView
@@ -1706,7 +1706,7 @@ jobs:
                       android:singleLine="true"
                       android:text="https://www.google.com"
                       android:textColor="@color/text_secondary"
-                      android:textSize="11sp" />
+                      android:textSize="9.5sp" />
               </LinearLayout>
 
               <ImageButton
@@ -1743,7 +1743,7 @@ jobs:
                       android:singleLine="true"
                       android:text="المشغل العائم (اسحب للتحريك)"
                       android:textColor="@color/accent_blue"
-                      android:textSize="11sp"
+                      android:textSize="9.5sp"
                       android:textStyle="bold" />
 
                   <ImageButton
@@ -3448,6 +3448,7 @@ jobs:
           import android.content.ClipData;
           import android.content.ClipboardManager;
           import android.content.Context;
+          import android.content.res.Configuration;
           import android.content.Intent;
           import android.content.IntentFilter;
           import android.content.SharedPreferences;
@@ -3601,6 +3602,15 @@ jobs:
                       }
                   }
               };
+
+              @Override
+              protected void attachBaseContext(Context newBase) {
+                  Configuration config = new Configuration(newBase.getResources().getConfiguration());
+                  if (config.fontScale > 0.92f) {
+                      config.fontScale = 0.92f;
+                  }
+                  super.attachBaseContext(newBase.createConfigurationContext(config));
+              }
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -3959,11 +3969,11 @@ jobs:
 
               private Button createFilterChip(String label) {
                   Button b = new Button(this);
-                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 86, 1f);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 74, 1f);
                   lp.setMargins(4, 0, 4, 0);
                   b.setLayoutParams(lp);
                   b.setText(label);
-                  b.setTextSize(10f);
+                  b.setTextSize(9f);
                   b.setTextColor(Color.parseColor("#F8FAFC"));
                   b.setBackgroundColor(Color.parseColor("#22282E"));
                   return b;
@@ -4528,6 +4538,7 @@ jobs:
                   ws.setLoadWithOverviewMode(true);
                   ws.setUseWideViewPort(true);
                   ws.setSupportMultipleWindows(true);
+                  ws.setTextZoom(92);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
                   applyUserAgent(ws);
                   configureWebViewForSpeedMode(wv, ProxyHelper.getSpeedMode(this));
