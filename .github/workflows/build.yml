@@ -912,13 +912,14 @@ jobs:
                           android:id="@+id/fabGoldenContainer"
                           android:layout_width="62dp"
                           android:layout_height="62dp"
-                          android:layout_above="@id/browserNavStrip"
                           android:layout_alignParentEnd="true"
+                          android:layout_alignParentBottom="true"
                           android:layout_marginEnd="14dp"
-                          android:layout_marginBottom="18dp"
+                          android:layout_marginBottom="48dp"
                           android:clickable="true"
-                          android:elevation="12dp"
+                          android:elevation="24dp"
                           android:focusable="true"
+                          android:translationZ="24dp"
                           android:visibility="visible">
 
                           <View
@@ -1371,6 +1372,15 @@ jobs:
                           android:padding="8dp" />
                   </LinearLayout>
               </FrameLayout>
+
+              <!-- ==================== حاوية ملء الشاشة للفيديو (يوتيوب والمواقع) ==================== -->
+              <FrameLayout
+                  android:id="@+id/fullscreenVideoContainer"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:background="#000000"
+                  android:elevation="16dp"
+                  android:visibility="gone" />
 
               <!-- ==================== شريط التنقل الموحد ==================== -->
               <LinearLayout
@@ -3549,6 +3559,13 @@ jobs:
               private FrameLayout fabGoldenContainer;
               private ImageView ivGoldenArrow;
               private TextView tvGoldenBadge;
+              private boolean hasUserDraggedFab = false;
+              private float fabPosRatioX = -1f;
+              private float fabPosRatioY = -1f;
+
+              private FrameLayout fullscreenVideoContainer;
+              private View customVideoView;
+              private WebChromeClient.CustomViewCallback customVideoCallback;
 
               private final List<String[]> speedDialSites = new ArrayList<>();
               private SpeedDialAdapter speedDialAdapter;
@@ -3588,6 +3605,7 @@ jobs:
                   @Override
                   public void run() {
                       updateLiveNetSpeedIndicator();
+                      ensureGoldenButtonVisible();
                       mainHandler.postDelayed(this, 1000);
                   }
               };
@@ -3660,6 +3678,7 @@ jobs:
                   tvNavVpn.setTextColor(ContextCompat.getColor(this, tabIdx == 1 ? R.color.accent_purple : R.color.text_secondary));
                   tvNavDownloads.setTextColor(ContextCompat.getColor(this, tabIdx == 2 ? R.color.accent_orange : R.color.text_secondary));
 
+                  if (tabIdx == 0) ensureGoldenButtonVisible();
                   if (tabIdx == 1) updateVpnDashboardUI();
                   if (tabIdx == 2) refreshDownloadsList();
               }
@@ -3776,6 +3795,7 @@ jobs:
                       progressBar.setVisibility(View.GONE);
                       swipeRefresh.setRefreshing(false);
                   }
+                  ensureGoldenButtonVisible();
               }
 
               private void updateLiveNetSpeedIndicator() {
@@ -3792,15 +3812,26 @@ jobs:
                   lastTxBytes = curTx;
               }
 
-              // ==================== الزر الذهبي العائم الثابت في جميع المواقع ====================
+              // ==================== الزر الذهبي العائم الثابت في جميع المواقع (بما فيها يوتيوب) ====================
               @SuppressLint("ClickableViewAccessibility")
               private void initGoldenFloatingButton() {
+                  fullscreenVideoContainer = findViewById(R.id.fullscreenVideoContainer);
                   fabGoldenContainer = findViewById(R.id.fabGoldenContainer);
                   ivGoldenArrow = findViewById(R.id.ivGoldenArrow);
                   tvGoldenBadge = findViewById(R.id.tvGoldenBadge);
 
                   fabGoldenContainer.setVisibility(View.VISIBLE);
+                  fabGoldenContainer.setElevation(48f);
+                  fabGoldenContainer.setTranslationZ(48f);
                   tvGoldenBadge.setText("0");
+
+                  if (panelBrowser != null) {
+                      panelBrowser.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                          if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+                              ensureGoldenButtonVisible();
+                          }
+                      });
+                  }
 
                   fabGoldenContainer.setOnTouchListener(new View.OnTouchListener() {
                       private float dX, dY;
@@ -3816,6 +3847,7 @@ jobs:
                                   downRawX = event.getRawX();
                                   downRawY = event.getRawY();
                                   isDragging = false;
+                                  view.bringToFront();
                                   return true;
 
                               case MotionEvent.ACTION_MOVE:
@@ -3823,8 +3855,8 @@ jobs:
                                   float deltaY = Math.abs(event.getRawY() - downRawY);
                                   if (deltaX > 14 || deltaY > 14) {
                                       isDragging = true;
-                                      view.setX(event.getRawX() + dX);
-                                      view.setY(event.getRawY() + dY);
+                                      hasUserDraggedFab = true;
+                                      applyClampedFabPosition(event.getRawX() + dX, event.getRawY() + dY, true);
                                   }
                                   return true;
 
@@ -3838,10 +3870,79 @@ jobs:
                           return false;
                       }
                   });
+
+                  mainHandler.post(this::ensureGoldenButtonVisible);
+              }
+
+              private void applyClampedFabPosition(float targetX, float targetY, boolean updateRatio) {
+                  if (fabGoldenContainer == null || panelBrowser == null) return;
+                  int parentW = panelBrowser.getWidth();
+                  int parentH = panelBrowser.getHeight();
+                  int fabW = fabGoldenContainer.getWidth();
+                  int fabH = fabGoldenContainer.getHeight();
+                  if (parentW <= 0 || parentH <= 0 || fabW <= 0 || fabH <= 0) return;
+
+                  float density = getResources().getDisplayMetrics().density;
+                  float margin = 8f * density;
+                  float topMin = margin;
+                  View pills = findViewById(R.id.statusPillsBar);
+                  if (pills != null && pills.getBottom() > 0) {
+                      topMin = Math.max(margin, pills.getBottom() + 4f * density);
+                  }
+                  float bottomReserve = (browserNavStrip != null && browserNavStrip.getVisibility() == View.VISIBLE)
+                          ? (browserNavStrip.getHeight() + 8f * density)
+                          : (12f * density);
+
+                  float minX = margin;
+                  float maxX = Math.max(minX, parentW - fabW - margin);
+                  float minY = topMin;
+                  float maxY = Math.max(minY, parentH - fabH - bottomReserve);
+
+                  float clampedX = Math.max(minX, Math.min(maxX, targetX));
+                  float clampedY = Math.max(minY, Math.min(maxY, targetY));
+
+                  fabGoldenContainer.setX(clampedX);
+                  fabGoldenContainer.setY(clampedY);
+
+                  if (updateRatio && maxX > minX && maxY > minY) {
+                      fabPosRatioX = (clampedX - minX) / (maxX - minX);
+                      fabPosRatioY = (clampedY - minY) / (maxY - minY);
+                  }
+              }
+
+              private void ensureGoldenButtonVisible() {
+                  if (fabGoldenContainer == null) return;
+                  if (fabGoldenContainer.getVisibility() != View.VISIBLE) {
+                      fabGoldenContainer.setVisibility(View.VISIBLE);
+                  }
+                  fabGoldenContainer.setAlpha(1f);
+                  fabGoldenContainer.setElevation(48f);
+                  fabGoldenContainer.setTranslationZ(48f);
+                  fabGoldenContainer.bringToFront();
+
+                  if (panelBrowser != null && panelBrowser.getWidth() > 0 && panelBrowser.getHeight() > 0
+                          && fabGoldenContainer.getWidth() > 0 && fabGoldenContainer.getHeight() > 0) {
+                      if (hasUserDraggedFab && fabPosRatioX >= 0f && fabPosRatioY >= 0f) {
+                          float density = getResources().getDisplayMetrics().density;
+                          float margin = 8f * density;
+                          View pills = findViewById(R.id.statusPillsBar);
+                          float topMin = (pills != null && pills.getBottom() > 0) ? (pills.getBottom() + 4f * density) : margin;
+                          float bottomReserve = (browserNavStrip != null && browserNavStrip.getVisibility() == View.VISIBLE)
+                                  ? (browserNavStrip.getHeight() + 8f * density)
+                                  : (12f * density);
+                          float minX = margin;
+                          float maxX = Math.max(minX, panelBrowser.getWidth() - fabGoldenContainer.getWidth() - margin);
+                          float minY = topMin;
+                          float maxY = Math.max(minY, panelBrowser.getHeight() - fabGoldenContainer.getHeight() - bottomReserve);
+                          applyClampedFabPosition(minX + fabPosRatioX * (maxX - minX), minY + fabPosRatioY * (maxY - minY), false);
+                      } else {
+                          applyClampedFabPosition(fabGoldenContainer.getX(), fabGoldenContainer.getY(), false);
+                      }
+                  }
               }
 
               private void triggerGoldenButtonShake() {
-                  fabGoldenContainer.setVisibility(View.VISIBLE);
+                  ensureGoldenButtonVisible();
                   tvGoldenBadge.setText(String.valueOf(smartPageCatalog.size()));
 
                   ObjectAnimator shake = ObjectAnimator.ofFloat(ivGoldenArrow, "rotation",
@@ -4105,7 +4206,10 @@ jobs:
                       if (activeSrc != null && activeSrc.startsWith("http") && !activeSrc.startsWith("blob:")) {
                           activeWatchedVideoUrl = activeSrc;
                       }
-                      runOnUiThread(() -> updateSpeedModeUI());
+                      runOnUiThread(() -> {
+                          updateSpeedModeUI();
+                          ensureGoldenButtonVisible();
+                      });
                   }
 
                   @JavascriptInterface
@@ -4273,10 +4377,14 @@ jobs:
                           "if(!window._novaScrollObserver){" +
                           "  window._novaScrollObserver=true;" +
                           "  var scrollTimer=null;" +
-                          "  window.addEventListener('scroll',function(){" +
-                          "    clearTimeout(scrollTimer);" +
-                          "    scrollTimer=setTimeout(function(){if(window._novaRescan)window._novaRescan();},900);" +
-                          "  },{passive:true});" +
+                          "  var triggerScan=function(delay){clearTimeout(scrollTimer);scrollTimer=setTimeout(function(){if(window._novaRescan)window._novaRescan();},delay||700);};" +
+                          "  window.addEventListener('scroll',function(){triggerScan(800);},{passive:true});" +
+                          "  window.addEventListener('yt-navigate-finish',function(){triggerScan(400);});" +
+                          "  window.addEventListener('popstate',function(){triggerScan(400);});" +
+                          "  window.addEventListener('hashchange',function(){triggerScan(400);});" +
+                          "  if(window.MutationObserver && document.body){" +
+                          "    new MutationObserver(function(){triggerScan(1200);}).observe(document.body,{childList:true,subtree:true});" +
+                          "  }" +
                           "}" +
                           "}catch(e){}" +
                           "})()";
@@ -4631,6 +4739,19 @@ jobs:
                               progressBar.setVisibility(View.GONE);
                               swipeRefresh.setRefreshing(false);
                               updateSpeedModeUI();
+                              ensureGoldenButtonVisible();
+                          }
+                      }
+
+                      @Override
+                      public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                          super.doUpdateVisitedHistory(view, url, isReload);
+                          tab.url = url;
+                          if (getCurrentWebView() == view && url != null && !HOME_URL.equals(url)) {
+                              showHomeDashboard(false);
+                              etUrl.setText(url);
+                              ensureGoldenButtonVisible();
+                              mainHandler.postDelayed(() -> injectSmartPageScannerJs(view), 600);
                           }
                       }
                   });
@@ -4648,6 +4769,29 @@ jobs:
                       public void onReceivedTitle(WebView view, String title) {
                           tab.title = title;
                           if (title != null && !title.isEmpty()) currentPageTitle = title;
+                      }
+
+                      @Override
+                      public void onShowCustomView(View view, CustomViewCallback callback) {
+                          if (customVideoView != null) {
+                              callback.onCustomViewHidden();
+                              return;
+                          }
+                          customVideoView = view;
+                          customVideoCallback = callback;
+                          if (fullscreenVideoContainer != null) {
+                              fullscreenVideoContainer.removeAllViews();
+                              fullscreenVideoContainer.addView(view,
+                                      new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                              fullscreenVideoContainer.setVisibility(View.VISIBLE);
+                              fullscreenVideoContainer.bringToFront();
+                          }
+                          ensureGoldenButtonVisible();
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          exitFullscreenVideo();
                       }
 
                       @Override
@@ -5371,6 +5515,27 @@ jobs:
                   }
               }
 
+              private void exitFullscreenVideo() {
+                  if (customVideoView != null && fullscreenVideoContainer != null) {
+                      fullscreenVideoContainer.removeView(customVideoView);
+                      fullscreenVideoContainer.setVisibility(View.GONE);
+                      customVideoView = null;
+                  }
+                  if (customVideoCallback != null) {
+                      customVideoCallback.onCustomViewHidden();
+                      customVideoCallback = null;
+                  }
+                  ensureGoldenButtonVisible();
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      ensureGoldenButtonVisible();
+                  }
+              }
+
               @Override
               protected void onResume() {
                   super.onResume();
@@ -5415,6 +5580,10 @@ jobs:
 
               @Override
               public void onBackPressed() {
+                  if (customVideoView != null) {
+                      exitFullscreenVideo();
+                      return;
+                  }
                   if (panelBrowser.getVisibility() != View.VISIBLE) {
                       switchHubTab(0);
                       return;
