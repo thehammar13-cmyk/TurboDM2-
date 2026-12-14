@@ -3643,6 +3643,8 @@ jobs:
 
               private long lastRxBytes = -1L;
               private long lastTxBytes = -1L;
+              private volatile boolean isWebPageAtTop = true;
+              private volatile boolean isManualPullRefresh = false;
 
               private final List<TabItem> tabs = new ArrayList<>();
               private int currentTabIndex = 0;
@@ -3865,6 +3867,11 @@ jobs:
                       etUrl.setText("");
                       progressBar.setVisibility(View.GONE);
                       swipeRefresh.setRefreshing(false);
+                      swipeRefresh.setEnabled(false);
+                  } else {
+                      WebView wv = getCurrentWebView();
+                      boolean atTop = (wv == null) || (isWebPageAtTop && wv.getScrollY() <= 2 && !wv.canScrollVertically(-1));
+                      swipeRefresh.setEnabled(atTop);
                   }
                   ensureGoldenButtonVisible();
               }
@@ -4279,9 +4286,8 @@ jobs:
                                       downloadUrl = capturedStreamsByQuality.get("360p");
                                   } else if ((which == 4 || which == 5) && !activeWatchedAudioUrl.isEmpty()) {
                                       downloadUrl = activeWatchedAudioUrl;
-                                  } else if (capturedStreamsByQuality.containsKey("best") && downloadUrl.contains("googlevideo.com")) {
-                                      // الإبقاء على أفضل رابط بث نظيف ملتقط
-                                      downloadUrl = AdBlocker.cleanStreamUrl(downloadUrl);
+                                  } else if (!activeWatchedVideoUrl.isEmpty() && downloadUrl.contains("googlevideo.com")) {
+                                      downloadUrl = activeWatchedVideoUrl;
                                   }
                               }
 
@@ -4326,6 +4332,18 @@ jobs:
                   @JavascriptInterface
                   public void onPageCatalogScanned(final String jsonPayload) {
                       runOnUiThread(() -> parseScannedCatalogJson(jsonPayload));
+                  }
+
+                  @JavascriptInterface
+                  public void onPageScrollTopState(final boolean atTop) {
+                      isWebPageAtTop = atTop;
+                      runOnUiThread(() -> {
+                          if (swipeRefresh != null && !swipeRefresh.isRefreshing()) {
+                              WebView wv = getCurrentWebView();
+                              boolean nativeAtTop = (wv == null) || (wv.getScrollY() <= 2 && !wv.canScrollVertically(-1));
+                              swipeRefresh.setEnabled(atTop && nativeAtTop);
+                          }
+                      });
                   }
               }
 
@@ -4485,14 +4503,34 @@ jobs:
                           "if(window.NovaBridge){" +
                           "  NovaBridge.onPageCatalogScanned(JSON.stringify({pageTitle:pTitle,pageThumb:pThumb,watchedSrc:watchedSrc,items:list}));" +
                           "}" +
+                          "try{" +
+                          "  var pr=window.ytInitialPlayerResponse;" +
+                          "  if(pr && pr.streamingData && Array.isArray(pr.streamingData.formats)){" +
+                          "    for(var fIdx=0;fIdx<pr.streamingData.formats.length;fIdx++){" +
+                          "      var fmt=pr.streamingData.formats[fIdx];" +
+                          "      if(fmt && fmt.url && fmt.url.indexOf('http')===0 && window.NovaBridge && NovaBridge.onVideoPlaybackState){" +
+                          "        NovaBridge.onVideoPlaybackState(true, fmt.url);" +
+                          "      }" +
+                          "    }" +
+                          "  }" +
+                          "}catch(pe){}" +
+                          "var topY=Math.max(window.scrollY||0, (document.documentElement?document.documentElement.scrollTop:0), (document.body?document.body.scrollTop:0));" +
+                          "if(window.NovaBridge && NovaBridge.onPageScrollTopState){NovaBridge.onPageScrollTopState(topY<=2);}" +
                           "if(!window._novaScrollObserver){" +
                           "  window._novaScrollObserver=true;" +
                           "  var scrollTimer=null;" +
+                          "  var lastTopState=null;" +
+                          "  var reportTop=function(){" +
+                          "    var y=Math.max(window.scrollY||0, (document.documentElement?document.documentElement.scrollTop:0), (document.body?document.body.scrollTop:0));" +
+                          "    var atTop=(y<=2);" +
+                          "    if(atTop!==lastTopState){lastTopState=atTop;if(window.NovaBridge&&NovaBridge.onPageScrollTopState)NovaBridge.onPageScrollTopState(atTop);}" +
+                          "  };" +
                           "  var triggerScan=function(delay){clearTimeout(scrollTimer);scrollTimer=setTimeout(function(){if(window._novaRescan)window._novaRescan();},delay||700);};" +
-                          "  window.addEventListener('scroll',function(){triggerScan(800);},{passive:true});" +
-                          "  window.addEventListener('yt-navigate-finish',function(){triggerScan(400);});" +
-                          "  window.addEventListener('popstate',function(){triggerScan(400);});" +
-                          "  window.addEventListener('hashchange',function(){triggerScan(400);});" +
+                          "  window.addEventListener('scroll',function(){reportTop();triggerScan(800);},{passive:true,capture:true});" +
+                          "  window.addEventListener('touchmove',reportTop,{passive:true,capture:true});" +
+                          "  window.addEventListener('yt-navigate-finish',function(){reportTop();triggerScan(400);});" +
+                          "  window.addEventListener('popstate',function(){reportTop();triggerScan(400);});" +
+                          "  window.addEventListener('hashchange',function(){reportTop();triggerScan(400);});" +
                           "  if(window.MutationObserver && document.body){" +
                           "    new MutationObserver(function(){triggerScan(1200);}).observe(document.body,{childList:true,subtree:true});" +
                           "  }" +
@@ -4683,13 +4721,27 @@ jobs:
                       return false;
                   });
 
+                  swipeRefresh.setOnChildScrollUpCallback((parent, child) -> {
+                      if (panelSpeedDialHome != null && panelSpeedDialHome.getVisibility() == View.VISIBLE) {
+                          return true;
+                      }
+                      WebView wv = getCurrentWebView();
+                      if (wv == null) return false;
+                      return !isWebPageAtTop || wv.getScrollY() > 2 || wv.canScrollVertically(-1);
+                  });
+
                   swipeRefresh.setOnRefreshListener(() -> {
                       if (panelSpeedDialHome != null && panelSpeedDialHome.getVisibility() == View.VISIBLE) {
                           swipeRefresh.setRefreshing(false);
                           return;
                       }
                       WebView wv = getCurrentWebView();
-                      if (wv != null) wv.reload();
+                      if (wv != null) {
+                          isManualPullRefresh = true;
+                          wv.reload();
+                      } else {
+                          swipeRefresh.setRefreshing(false);
+                      }
                   });
 
                   findViewById(R.id.btnBack).setOnClickListener(v -> {
@@ -4769,6 +4821,13 @@ jobs:
                       CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
                   }
 
+                  wv.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                      if (getCurrentWebView() == v && swipeRefresh != null && !swipeRefresh.isRefreshing()) {
+                          boolean atTop = (scrollY <= 2) && !v.canScrollVertically(-1) && isWebPageAtTop;
+                          swipeRefresh.setEnabled(atTop);
+                      }
+                  });
+
                   final TabItem tab = new TabItem(System.currentTimeMillis(), "الرئيسية - Nova Pro", url, incognito, wv);
                   wv.setWebViewClient(new WebViewClient() {
                       private String lastRedirectUrl = "";
@@ -4811,6 +4870,7 @@ jobs:
                       @Override
                       public void onPageStarted(WebView view, String pageUrl, Bitmap favicon) {
                           tab.url = pageUrl;
+                          isWebPageAtTop = true;
                           ProxyHelper.setLiveStreamActive(false);
                           smartPageCatalog.clear();
                           capturedStreamsByQuality.clear();
@@ -4851,6 +4911,13 @@ jobs:
                               etUrl.setText(pageUrl);
                               progressBar.setVisibility(View.GONE);
                               swipeRefresh.setRefreshing(false);
+                              if (isManualPullRefresh) {
+                                  isManualPullRefresh = false;
+                                  view.scrollTo(0, 0);
+                                  view.evaluateJavascript("window.scrollTo(0,0);", null);
+                              }
+                              boolean atTop = (view.getScrollY() <= 2) && !view.canScrollVertically(-1);
+                              swipeRefresh.setEnabled(atTop);
                               updateSpeedModeUI();
                               ensureGoldenButtonVisible();
                           }
