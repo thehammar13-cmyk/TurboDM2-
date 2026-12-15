@@ -34,7 +34,12 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: 4. Configure Android SDK 34
+      - name: 4. Set up Gradle 8.7 & Android SDK 34
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: 5. Configure Android SDK 34
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDK_MGR=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" 2>/dev/null | head -n 1)
@@ -43,10 +48,10 @@ jobs:
             yes | "$SDK_MGR" --sdk_root="$SDK_ROOT" "platforms;android-34" "build-tools;34.0.0" || true
           fi
 
-      - name: 5. Unpack & Verify Complete Project Source (62 Files)
+      - name: 6. Unpack & Verify Complete Project Source (62 Files)
         run: |
           tr -d ' \n\r\t' << 'EOF' | base64 -d | tar -xz
-            H4sIAILlIGsC/+y9bXcjx3EonM/7K2aRJ+HAC4IAl7tak0tuQBLUIuKbAXBXe2UdngEwJMc7mIFnBnzJiudEsmQryn1ujs+95/nw
+            H4sIAFjmIGsC/+y9bXcjx3EonM/7K2aRJ+HAC4IAl7tak0tuQBLUIuKbAXBXe2UdngEwJMc7mIFnBnzJiudEsmQryn1ujs+95/nw
             fMnJ9ZNIVmQrimM79i8Bv/oP3PyEp6pfZrp7egYDLldS4qWOlpyZ6uq36uqq6uoqazRa6I0dd1A9DqyBa//JK/ipwc/9pSXyG37U
             34v333jjT+pL9xaX3nijtoTv6/Xa/cU/MWp/8jX8jMPICqApf/LH+TNyx8eOFxovbhnw4wyMub4/rFreIPCdQdUajVynb0WO783d
             urzFXjNgzxra4cjq27SM559avcA/C+0Ay80RGPgwcly7M3hu3F0ibwb2kTV2ow3fO3KOGSb8EapqDYySBmMphh06HmJcXIrfwBwe
@@ -1235,7 +1240,7 @@ jobs:
           echo "Verified extracted project files: $FILE_COUNT"
           test "$FILE_COUNT" -eq 62
 
-      - name: 6. Generate Release Keystore & Gradle 8.7 Wrapper
+      - name: 7. Generate Release Keystore & Gradle Wrapper
         run: |
           rm -f app/release.keystore
           keytool -genkeypair -v -noprompt \
@@ -1247,46 +1252,28 @@ jobs:
             -storepass nova123456 \
             -keypass nova123456 \
             -dname "CN=Nova Pro, OU=Mobile, O=Nova, L=City, S=State, C=US"
-          if command -v gradle >/dev/null 2>&1; then
-            gradle wrapper --gradle-version 8.7 --no-daemon || true
-          fi
-          if [ ! -f gradlew ]; then
-            mkdir -p gradle/wrapper
-            cat << 'WEOF' > gradle/wrapper/gradle-wrapper.properties
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
-          networkTimeout=10000
-          validateDistributionUrl=true
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          WEOF
-            cat << 'GEOF' > gradlew
-          #!/usr/bin/env sh
-          exec java -Xmx2048m -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain "$@"
-          GEOF
-          fi
+          gradle wrapper --gradle-version 8.7 --no-daemon
           chmod +x gradlew
 
-      - name: 7. Compile & Sign Debug and Release APKs
+      - name: 8. Compile & Sign Debug and Release APKs
         run: |
           ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
 
-      - name: 8. Collect Output APKs
+      - name: 9. Collect Output APKs
         run: |
           mkdir -p output_apks
           cp app/build/outputs/apk/debug/app-debug.apk output_apks/NovaPro-debug.apk
           cp app/build/outputs/apk/release/app-release.apk output_apks/NovaPro-release.apk
           ls -lh output_apks/
 
-      - name: 9. Upload APKs to Actions Artifacts
+      - name: 10. Upload APKs to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: NovaPro-v3.0.0-ChromeHybrid-APKs-${{ github.run_number }}
           path: output_apks/*.apk
           retention-days: 30
 
-      - name: 10. Publish Direct APK to GitHub Releases
+      - name: 11. Publish Direct APK to GitHub Releases
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
