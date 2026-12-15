@@ -4543,7 +4543,6 @@ jobs:
           import android.widget.SeekBar;
           import android.widget.Switch;
           import android.widget.TextView;
-          import android.widget.Toast;
           import androidx.annotation.Nullable;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.app.ActivityCompat;
@@ -4992,7 +4991,6 @@ jobs:
                   }
                   dualPlaybackRate = next;
                   updateDualSpeedDisplay();
-                  Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
               }
 
               private void showDualSpeedPickerDialog() {
@@ -5042,7 +5040,6 @@ jobs:
                       btnDualSpeedDown.setOnClickListener(v -> {
                           dualPlaybackRate = Math.max(0.50f, Math.round((dualPlaybackRate - 0.25f) * 100f) / 100f);
                           updateDualSpeedDisplay();
-                          Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
                       });
                   }
 
@@ -5050,7 +5047,6 @@ jobs:
                       btnDualSpeedUp.setOnClickListener(v -> {
                           dualPlaybackRate = Math.min(3.00f, Math.round((dualPlaybackRate + 0.25f) * 100f) / 100f);
                           updateDualSpeedDisplay();
-                          Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
                       });
                   }
 
@@ -5120,6 +5116,38 @@ jobs:
                   });
               }
 
+              private boolean isDirectPlayableStreamForDual(String url) {
+                  if (url == null || url.isEmpty() || !url.startsWith("http")) return false;
+                  String lower = url.toLowerCase(Locale.ROOT);
+                  if (AdBlocker.isSabrOrUmpUrl(lower) || AdBlocker.isAdHost(lower)) return false;
+                  if (lower.contains("googlevideo.com/videoplayback") && !lower.contains("mime=audio")) return true;
+                  String noQuery = lower.contains("?") ? lower.substring(0, lower.indexOf('?')) : lower;
+                  if (noQuery.endsWith(".ts") || noQuery.endsWith(".m4s") || noQuery.endsWith(".jpg")
+                          || noQuery.endsWith(".png") || noQuery.endsWith(".webp") || noQuery.endsWith(".gif")
+                          || noQuery.endsWith(".css") || noQuery.endsWith(".js")) {
+                      return false;
+                  }
+                  return noQuery.endsWith(".mp4") || noQuery.endsWith(".m3u8")
+                          || noQuery.endsWith(".webm") || noQuery.endsWith(".mov")
+                          || noQuery.endsWith(".mkv");
+              }
+
+              private void dispatchTrustedCenterTapToDualPlayer(final WebView wv) {
+                  if (wv == null || dualWebView != wv) return;
+                  int w = wv.getWidth();
+                  int h = wv.getHeight();
+                  if (w <= 10 || h <= 10) return;
+                  float cx = w / 2f;
+                  float cy = h / 2f;
+                  long now = android.os.SystemClock.uptimeMillis();
+                  MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cx, cy, 0);
+                  MotionEvent up = MotionEvent.obtain(now + 45, now + 45, MotionEvent.ACTION_UP, cx, cy, 0);
+                  wv.dispatchTouchEvent(down);
+                  wv.dispatchTouchEvent(up);
+                  down.recycle();
+                  up.recycle();
+              }
+
               private String buildNativeDualPlayerHtml(String streamUrl, String fallbackWatchUrl) {
                   String safeStream = streamUrl.replace("\\", "\\\\").replace("'", "\\'");
                   String safeFallback = fallbackWatchUrl.replace("\\", "\\\\").replace("'", "\\'");
@@ -5142,18 +5170,19 @@ jobs:
                           "v.addEventListener('play',function(){v._novaManualPause=false;syncV();});" +
                           "v.addEventListener('playing',syncV);" +
                           "v.addEventListener('pointerdown',function(){v._novaManualPause=!v.paused;});" +
-                          "v.addEventListener('error',function(){if(fb){location.replace(fb);}});" +
+                          "v.addEventListener('error',function(){if(fb && fb!==v.src){location.replace(fb);}});" +
                           "syncV();setInterval(syncV,300);" +
                           "</script></body></html>";
               }
 
-              @SuppressLint("SetJavaScriptEnabled")
+              @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
               private void openDualMiniPlayer(String targetUrl, String title) {
                   if (targetUrl == null || targetUrl.trim().isEmpty()) return;
                   if (dualMiniPlayerCard == null || dualWebViewContainer == null) return;
 
                   // 1. حماية المشغل الرئيسي ليبقى يعمل بسرعة 1.0x الطبيعية دون توقف
                   final WebView primaryWv = getCurrentWebView();
+                  final String primaryPageUrl = (primaryWv != null && primaryWv.getUrl() != null) ? primaryWv.getUrl() : "";
                   if (primaryWv != null) {
                       protectPrimaryPlayerFromPausing(primaryWv);
                   }
@@ -5186,6 +5215,9 @@ jobs:
                       dualWebView = null;
                   }
 
+                  final boolean[] nativeStreamPromoted = new boolean[]{false};
+                  final boolean[] iframePromoted = new boolean[]{false};
+
                   dualWebView = new WebView(this);
                   dualWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                   WebSettings ws = dualWebView.getSettings();
@@ -5200,13 +5232,53 @@ jobs:
                   CookieManager.getInstance().setAcceptCookie(true);
                   CookieManager.getInstance().setAcceptThirdPartyCookies(dualWebView, true);
 
-                  dualWebView.setWebViewClient(new WebViewClient() {
+                  final WebView targetDualWv = dualWebView;
+
+                  targetDualWv.addJavascriptInterface(new Object() {
+                      @JavascriptInterface
+                      public void onDualDirectStreamFound(final String streamUrl) {
+                          if (streamUrl == null || !isDirectPlayableStreamForDual(streamUrl)) return;
+                          runOnUiThread(() -> {
+                              if (dualWebView != targetDualWv || nativeStreamPromoted[0]) return;
+                              nativeStreamPromoted[0] = true;
+                              currentDualVideoUrl = streamUrl;
+                              String html = buildNativeDualPlayerHtml(streamUrl, fallbackMobileUrl);
+                              targetDualWv.loadDataWithBaseURL(fallbackMobileUrl, html, "text/html", "UTF-8", null);
+                          });
+                      }
+
+                      @JavascriptInterface
+                      public void onDualIframeFound(final String iframeUrl) {
+                          if (iframeUrl == null || !iframeUrl.startsWith("http")) return;
+                          runOnUiThread(() -> {
+                              if (dualWebView != targetDualWv || nativeStreamPromoted[0] || iframePromoted[0]) return;
+                              if (iframeUrl.equals(targetDualWv.getUrl())) return;
+                              iframePromoted[0] = true;
+                              java.util.Map<String, String> hdrs = new java.util.HashMap<>();
+                              hdrs.put("Referer", fallbackMobileUrl);
+                              targetDualWv.loadUrl(iframeUrl, hdrs);
+                          });
+                      }
+                  }, "NovaDualBridge");
+
+                  targetDualWv.setWebViewClient(new WebViewClient() {
                       @Nullable
                       @Override
                       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                           String reqUrl = request.getUrl().toString();
                           if (isAdBlockEnabled && AdBlocker.isAdHost(reqUrl)) {
                               return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+                          }
+                          // التقاط أي رابط فيديو مباشر (MP4 / M3U8 / WEBM) يطلبه الموقع أو الإطار الداخلي وتحويله فوراً لمشغل HTML5 سريع
+                          if (ytId.isEmpty() && !nativeStreamPromoted[0] && isDirectPlayableStreamForDual(reqUrl)) {
+                              nativeStreamPromoted[0] = true;
+                              runOnUiThread(() -> {
+                                  if (dualWebView == targetDualWv) {
+                                      currentDualVideoUrl = reqUrl;
+                                      String html = buildNativeDualPlayerHtml(reqUrl, fallbackMobileUrl);
+                                      targetDualWv.loadDataWithBaseURL(fallbackMobileUrl, html, "text/html", "UTF-8", null);
+                                  }
+                              });
                           }
                           return super.shouldInterceptRequest(view, request);
                       }
@@ -5217,25 +5289,40 @@ jobs:
                           mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 450);
                           mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 1100);
                           mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 2200);
+
+                          // إرسال نقرة لمسية حقيقية (isTrusted=true) لمنتصف المشغل لكسر أي صورة مصغرة ثابتة في الإطارات الخارجية
+                          if (ytId.isEmpty() && !nativeStreamPromoted[0]) {
+                              mainHandler.postDelayed(() -> {
+                                  if (dualWebView == targetDualWv && !nativeStreamPromoted[0]) {
+                                      targetDualWv.evaluateJavascript(
+                                              "(function(){var vs=document.querySelectorAll('video');for(var i=0;i<vs.length;i++){if(!vs[i].paused && vs[i].currentTime>0.1) return 'PLAYING';}return 'IDLE';})()",
+                                              state -> {
+                                                  if (state == null || !state.contains("PLAYING")) {
+                                                      dispatchTrustedCenterTapToDualPlayer(targetDualWv);
+                                                      injectDualPlayerAutoPlayJs(targetDualWv);
+                                                  }
+                                              });
+                                  }
+                              }, 1450);
+                          }
+
                           if (primaryWv != null) {
                               resumePrimaryPlayerIfNeeded(primaryWv);
                           }
                       }
                   });
-                  dualWebView.setWebChromeClient(new WebChromeClient());
+                  targetDualWv.setWebChromeClient(new WebChromeClient());
 
-                  dualWebViewContainer.addView(dualWebView,
+                  dualWebViewContainer.addView(targetDualWv,
                           new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
                   dualMiniPlayerCard.setVisibility(View.VISIBLE);
                   dualMiniPlayerCard.bringToFront();
                   ensureGoldenButtonVisible();
 
-                  Toast.makeText(this, "🎬 جاري تشغيل المشغل الثاني بسرعة " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
 
-                  final WebView targetDualWv = dualWebView;
                   if (!ytId.isEmpty()) {
-                      // استخراج رابط الفيديو المباشر لتشغيله فوراً في مشغل HTML5 أصلي دون تجمد الصورة المصغرة أو قيود Embed
+                      // استخراج رابط الفيديو المباشر لتشغيله فوراً في مشغل HTML5 أصلي دون تجمد الصورة المصغرة
                       targetDualWv.loadDataWithBaseURL("https://www.youtube.com/",
                               "<html><body style='margin:0;background:#000;color:#FBBF24;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;font-size:13px;'>⏳ جاري تشغيل الفيديو بسرعة " + String.format(Locale.US, "%.2fx", dualPlaybackRate) + "...</body></html>",
                               "text/html", "UTF-8", null);
@@ -5243,12 +5330,13 @@ jobs:
                       new Thread(() -> {
                           com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
                                   com.novabrowser.app.utils.YouTubeStreamResolver.resolveVideoStreams(ytId, cookies);
-                          String directStream = rs.pickForQualityIndex(2); // 480p/360p سريعة وخفيفة للتشغيل المزدوج
+                          String directStream = rs.pickForQualityIndex(2);
                           if (directStream.isEmpty()) directStream = rs.pickForQualityIndex(1);
                           final String resolvedStream = directStream;
                           runOnUiThread(() -> {
                               if (dualWebView != targetDualWv) return;
                               if (!resolvedStream.isEmpty()) {
+                                  nativeStreamPromoted[0] = true;
                                   currentDualVideoUrl = resolvedStream;
                                   targetDualWv.getSettings().setUserAgentString(
                                           com.novabrowser.app.utils.YouTubeStreamResolver.getMatchingUserAgentForUrl(resolvedStream));
@@ -5259,11 +5347,23 @@ jobs:
                               }
                           });
                       }).start();
-                  } else if (AdBlocker.isMediaOrDownloadableUrl(rawUrl) && !rawUrl.contains(".m3u8")) {
+                  } else if (isDirectPlayableStreamForDual(rawUrl)) {
+                      nativeStreamPromoted[0] = true;
                       String html = buildNativeDualPlayerHtml(rawUrl, rawUrl);
                       targetDualWv.loadDataWithBaseURL(rawUrl, html, "text/html", "UTF-8", null);
+                  } else if (!primaryPageUrl.isEmpty() && rawUrl.equals(primaryPageUrl)
+                          && !activeWatchedVideoUrl.isEmpty() && isDirectPlayableStreamForDual(activeWatchedVideoUrl)) {
+                      // إذا ضغط المستخدم مطولاً على الفيديو المشاهَد حالياً في الصفحة الرئيسية، شغّل رابطه المباشر فوراً
+                      nativeStreamPromoted[0] = true;
+                      currentDualVideoUrl = activeWatchedVideoUrl;
+                      String html = buildNativeDualPlayerHtml(activeWatchedVideoUrl, rawUrl);
+                      targetDualWv.loadDataWithBaseURL(rawUrl, html, "text/html", "UTF-8", null);
                   } else {
-                      targetDualWv.loadUrl(rawUrl);
+                      java.util.Map<String, String> headers = new java.util.HashMap<>();
+                      if (!primaryPageUrl.isEmpty()) {
+                          headers.put("Referer", primaryPageUrl);
+                      }
+                      targetDualWv.loadUrl(rawUrl, headers);
                   }
 
                   // ضمان استمرار المشغل الرئيسي بسرعة 1.0x دون انقطاع
@@ -5327,16 +5427,38 @@ jobs:
                           "  Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});" +
                           "  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});" +
                           "}catch(e){}" +
+                          "function isolateVideoInDualViewport(v){" +
+                          "  if(!v || v._novaIsolated) return;" +
+                          "  v._novaIsolated=true;" +
+                          "  try{" +
+                          "    var st=document.getElementById('nova-dual-isolate-css');" +
+                          "    if(!st){" +
+                          "      st=document.createElement('style');" +
+                          "      st.id='nova-dual-isolate-css';" +
+                          "      st.innerHTML='html,body{background:#000 !important;overflow:hidden !important;margin:0 !important;padding:0 !important;} .nova-dual-target-video{position:fixed !important;inset:0 !important;top:0 !important;left:0 !important;width:100vw !important;height:100vh !important;max-width:none !important;max-height:none !important;z-index:2147483647 !important;background:#000 !important;object-fit:contain !important;display:block !important;visibility:visible !important;opacity:1 !important;} .vjs-poster,.jw-preview,.plyr__poster,[class*=\"poster\"],[class*=\"thumbnail-overlay\"],[class*=\"play-overlay\"]{display:none !important;pointer-events:none !important;}';" +
+                          "      (document.head||document.documentElement).appendChild(st);" +
+                          "    }" +
+                          "    v.classList.add('nova-dual-target-video');" +
+                          "    if(v.parentElement && document.body && v.parentElement!==document.body){" +
+                          "      document.body.appendChild(v);" +
+                          "    }" +
+                          "  }catch(e){}" +
+                          "}" +
                           "function enforceDualPlayer(){" +
                           "  var rate=window._novaDualRate||1.25;" +
                           "  var muted=!!window._novaDualMuted;" +
                           "  var vids=document.querySelectorAll('video');" +
+                          "  var bestVid=null;" +
                           "  for(var i=0;i<vids.length;i++){" +
                           "    var v=vids[i];" +
                           "    v.setAttribute('playsinline','true');" +
                           "    v.setAttribute('webkit-playsinline','true');" +
                           "    v.muted=muted;" +
                           "    if(Math.abs(v.playbackRate-rate)>0.02){v.playbackRate=rate;}" +
+                          "    var src=v.currentSrc||v.src||'';" +
+                          "    if(src && src.indexOf('http')===0 && src.indexOf('blob:')!==0 && window.NovaDualBridge && NovaDualBridge.onDualDirectStreamFound){" +
+                          "      NovaDualBridge.onDualDirectStreamFound(src);" +
+                          "    }" +
                           "    if(!v._novaDualHooked){" +
                           "      v._novaDualHooked=true;" +
                           "      v.addEventListener('play',function(){this.playbackRate=window._novaDualRate||1.25;});" +
@@ -5345,11 +5467,33 @@ jobs:
                           "      v.addEventListener('ratechange',function(){var r=window._novaDualRate||1.25;if(Math.abs(this.playbackRate-r)>0.02)this.playbackRate=r;});" +
                           "    }" +
                           "    if(v.paused && !v._novaManualPause){v.play().catch(function(){});}" +
+                          "    if(!bestVid || (v.videoWidth||0)>=(bestVid.videoWidth||0)) bestVid=v;" +
                           "  }" +
-                          "  var playBtns=document.querySelectorAll('.ytp-large-play-button,.ytp-cued-thumbnail-overlay,.vjs-big-play-button,.plyr__control--overlaid,[aria-label*=\"Play\"],[aria-label*=\"تشغيل\"]');" +
+                          "  if(bestVid){isolateVideoInDualViewport(bestVid);}" +
+                          "  if(vids.length===0 && !window._novaIframeReported){" +
+                          "    var frames=document.querySelectorAll('iframe[src]');" +
+                          "    var bestFrame='';" +
+                          "    var bestArea=0;" +
+                          "    for(var f=0;f<frames.length;f++){" +
+                          "      var fr=frames[f];" +
+                          "      var fSrc=fr.src||'';" +
+                          "      if(!fSrc || fSrc.indexOf('http')!==0) continue;" +
+                          "      var low=fSrc.toLowerCase();" +
+                          "      if(low.indexOf('doubleclick')>=0 || low.indexOf('googlesyndication')>=0 || low.indexOf('facebook.com/plugins')>=0) continue;" +
+                          "      var rect=fr.getBoundingClientRect();" +
+                          "      var area=(rect.width||fr.offsetWidth||0)*(rect.height||fr.offsetHeight||0);" +
+                          "      var isPlayerHint=(low.indexOf('embed')>=0 || low.indexOf('player')>=0 || low.indexOf('video')>=0 || low.indexOf('stream')>=0 || low.indexOf('ok.ru')>=0 || low.indexOf('dailymotion')>=0 || low.indexOf('vk.com')>=0 || low.indexOf('vimeo')>=0);" +
+                          "      if(isPlayerHint || area>bestArea){bestArea=area;bestFrame=fSrc;if(isPlayerHint) break;}" +
+                          "    }" +
+                          "    if(bestFrame && window.NovaDualBridge && NovaDualBridge.onDualIframeFound){" +
+                          "      window._novaIframeReported=true;" +
+                          "      NovaDualBridge.onDualIframeFound(bestFrame);" +
+                          "    }" +
+                          "  }" +
+                          "  var playBtns=document.querySelectorAll('.ytp-large-play-button,.ytp-cued-thumbnail-overlay,.vjs-big-play-button,.vjs-poster,.jw-icon-display,.jw-preview,.plyr__control--overlaid,[class*=\"play-btn\"],[class*=\"playBtn\"],[class*=\"play-button\"],[aria-label*=\"Play\"],[aria-label*=\"تشغيل\"]');" +
                           "  for(var p=0;p<playBtns.length;p++){try{playBtns[p].click();}catch(e){}}" +
                           "  if(!muted){" +
-                          "    var unmuteBtn=document.querySelector('.ytp-unmute,button[aria-label*=\"إلغاء كتم\"],button[aria-label*=\"Unmute\"]');" +
+                          "    var unmuteBtn=document.querySelector('.ytp-unmute,.vjs-mute-control,[aria-label*=\"إلغاء كتم\"],[aria-label*=\"Unmute\"]');" +
                           "    if(unmuteBtn){try{unmuteBtn.click();}catch(e){}}" +
                           "  }" +
                           "}" +
@@ -5488,7 +5632,6 @@ jobs:
               // ==================== 1. التحميل الذكي (ملتقط 1DM+ مع تحديد الكل والتحديد المخصص بالضغط المطول) ====================
               private void openSmartDownloadGallery() {
                   if (smartPageCatalog.isEmpty()) {
-                      Toast.makeText(this, "جاري مسح الصفحة والتقاط الروابط... أعد الضغط بعد لحظة", Toast.LENGTH_SHORT).show();
                       WebView wv = getCurrentWebView();
                       if (wv != null) injectSmartPageScannerJs(wv);
                       return;
@@ -5614,7 +5757,6 @@ jobs:
                                       sent++;
                                   }
                               }
-                              Toast.makeText(this, "تم تمرير " + sent + " رابط إلى 1DM+", Toast.LENGTH_SHORT).show();
                           })
                           .setNegativeButton("إغلاق", null)
                           .create();
@@ -5680,7 +5822,6 @@ jobs:
                   final String[] extArr = {".mp4", ".mp4", ".mp4", ".mp4", ".mp3", ".m4a"};
                   final String[] tagArr = {"_1080p", "_720p", "_480p", "_360p", "_audio", "_hq"};
 
-                  Toast.makeText(this, "⏳ جاري تجهيز وبدء تحميل " + targets.size() + " ملف في الخلفية...", Toast.LENGTH_LONG).show();
 
                   new Thread(() -> {
                       for (MediaItem item : targets) {
@@ -5753,7 +5894,6 @@ jobs:
                           if (curWv != null) {
                               curWv.evaluateJavascript("javascript:(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}if(window._novaRescan)window._novaRescan();})()", null);
                           }
-                          Toast.makeText(this, "⏳ شغّل الفيديو لثانيتين ليلتقط المحرك رابط البث المباشر...", Toast.LENGTH_LONG).show();
                           return;
                       }
                       targetStream = pageUrl;
@@ -5848,7 +5988,6 @@ jobs:
                                   final String targetVideoId = ytId;
                                   final String fallbackUrl = downloadUrl;
                                   final String pageCookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
-                                  Toast.makeText(this, "⏳ جاري استخراج رابط التحميل المباشر في الخلفية...", Toast.LENGTH_SHORT).show();
 
                                   new Thread(() -> {
                                       com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
@@ -5870,7 +6009,6 @@ jobs:
                                               forwardToExternal1DM(finalUrl, extForwardName, cookies, referer);
                                           } else {
                                               enqueueDownloadService(finalUrl, finalFileName, cookies, referer, threads);
-                                              Toast.makeText(this, "⬇️ بدأ التنزيل في الخلفية: " + finalFileName, Toast.LENGTH_LONG).show();
                                           }
                                       });
                                   }).start();
@@ -5898,7 +6036,6 @@ jobs:
                               }
 
                               enqueueDownloadService(downloadUrl, finalFileName, cookies, referer, threads);
-                              Toast.makeText(this, "⬇️ بدأ التنزيل في الخلفية: " + finalFileName, Toast.LENGTH_LONG).show();
                           })
                           .setNegativeButton("إلغاء", null)
                           .show();
@@ -6186,12 +6323,22 @@ jobs:
                           "      return {url:u, title:title};" +
                           "    }" +
                           "    var directVid=el.closest('video');" +
+                          "    if(!directVid){" +
+                          "      var vWrap=el.closest('[class*="player"],[class*="video"],[id*="player"],[id*="video"],figure,section,div');" +
+                          "      if(vWrap) directVid=vWrap.querySelector('video');" +
+                          "    }" +
                           "    if(directVid){" +
                           "      var vSrc=directVid.currentSrc||directVid.src||'';" +
+                          "      if(!vSrc){var sEl=directVid.querySelector('source[src]');if(sEl)vSrc=sEl.src||'';}" +
                           "      if(vSrc && vSrc.indexOf('http')===0 && vSrc.indexOf('blob:')!==0){" +
                           "        return {url:vSrc, title:document.title||'فيديو'};" +
                           "      }" +
                           "      return {url:location.href, title:document.title||'مشغل 2'};" +
+                          "    }" +
+                          "    var dataHolder=el.closest('[data-video-url],[data-video],[data-mp4],[data-stream],[data-src]');" +
+                          "    if(dataHolder){" +
+                          "      var dUrl=dataHolder.getAttribute('data-video-url')||dataHolder.getAttribute('data-video')||dataHolder.getAttribute('data-mp4')||dataHolder.getAttribute('data-stream')||dataHolder.getAttribute('data-src')||'';" +
+                          "      if(dUrl && dUrl.indexOf('http')===0){return {url:dUrl, title:document.title||'فيديو'};}" +
                           "    }" +
                           "    return null;" +
                           "  }" +
@@ -6392,7 +6539,6 @@ jobs:
                   btnQualityBadge.setOnClickListener(v -> {
                       qualityPresetIndex = (qualityPresetIndex + 1) % qualityPresets.length;
                       btnQualityBadge.setText(qualityPresets[qualityPresetIndex]);
-                      Toast.makeText(this, "تم ضبط تفضيل البث: " + qualityPresets[qualityPresetIndex], Toast.LENGTH_SHORT).show();
                   });
 
                   btnBgPlayBadge.setOnClickListener(v -> {
@@ -6573,7 +6719,6 @@ jobs:
                       @Override
                       public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                           if (ProxyHelper.isKillSwitchEnabled(MainActivity.this) && !NovaVpnService.isRunning) {
-                              Toast.makeText(MainActivity.this, "Kill Switch مفعّل: يرجى تشغيل درع VPN أولاً", Toast.LENGTH_SHORT).show();
                               switchHubTab(1);
                               return true;
                           }
@@ -6847,7 +6992,6 @@ jobs:
 
               private void loadUrlOrSearch(String input) {
                   if (ProxyHelper.isKillSwitchEnabled(this) && !NovaVpnService.isRunning) {
-                      Toast.makeText(this, "Kill Switch مفعّل: يرجى تفعيل درع VPN للتصفح", Toast.LENGTH_SHORT).show();
                       switchHubTab(1);
                       return;
                   }
@@ -6886,12 +7030,10 @@ jobs:
                       } catch (Exception ignored) {}
                   }
                   enqueueDownloadService(url, fileName != null ? fileName : "", cookie, referer, ProxyHelper.getDefaultThreads(this));
-                  Toast.makeText(this, "⬇️ تم التوجيه للمحرك المدمج تلقائياً", Toast.LENGTH_SHORT).show();
               }
 
               private void launchFloatingPlayer(String videoUrl) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                      Toast.makeText(this, "يرجى منح إذن الظهور فوق التطبيقات", Toast.LENGTH_LONG).show();
                       startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                               Uri.parse("package:" + getPackageName())), REQ_OVERLAY);
                       return;
@@ -6976,13 +7118,11 @@ jobs:
                                       break;
                                   case 5:
                                       ProxyHelper.setPopupBlockEnabled(this, !popupOn);
-                                      Toast.makeText(this, !popupOn ? "تم تفعيل حاجب النوافذ المنبثقة" : "تم إيقاف حاجب النوافذ", Toast.LENGTH_SHORT).show();
                                       break;
                                   case 6: if (wv != null) wv.reload(); break;
                                   case 7:
                                       if (wv != null && wv.getUrl() != null) {
                                           db.addBookmark(wv.getTitle() != null ? wv.getTitle() : wv.getUrl(), wv.getUrl());
-                                          Toast.makeText(this, "تم الحفظ في المفضلة", Toast.LENGTH_SHORT).show();
                                       }
                                       break;
                                   case 8: showBookmarksDialog(); break;
@@ -7003,7 +7143,6 @@ jobs:
                                           wv.clearHistory();
                                       }
                                       CookieManager.getInstance().removeAllCookies(null);
-                                      Toast.makeText(this, "تم تنظيف بيانات التصفح", Toast.LENGTH_SHORT).show();
                                       break;
                               }
                           }).show();
@@ -7012,7 +7151,6 @@ jobs:
               private void showBookmarksDialog() {
                   List<String[]> bookmarks = db.getBookmarks();
                   if (bookmarks.isEmpty()) {
-                      Toast.makeText(this, "لا توجد إشارات مرجعية", Toast.LENGTH_SHORT).show();
                       return;
                   }
                   String[] titles = new String[bookmarks.size()];
@@ -7080,12 +7218,10 @@ jobs:
 
                   swKillSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
                       ProxyHelper.setKillSwitchEnabled(this, isChecked);
-                      Toast.makeText(this, isChecked ? "تم تفعيل Kill Switch" : "تم إيقاف Kill Switch", Toast.LENGTH_SHORT).show();
                   });
 
                   swNetShield.setOnCheckedChangeListener((buttonView, isChecked) -> {
                       isAdBlockEnabled = isChecked;
-                      Toast.makeText(this, isChecked ? "درع NetShield مفعّل" : "درع NetShield متوقف", Toast.LENGTH_SHORT).show();
                   });
 
                   findViewById(R.id.btnLaunchExternalProton).setOnClickListener(v -> {
@@ -7093,7 +7229,6 @@ jobs:
                       if (launch != null) {
                           startActivity(launch);
                       } else {
-                          Toast.makeText(this, "تطبيق Proton VPN الخارجي غير مثبت — النفق المدمج يعمل بكفاءة", Toast.LENGTH_SHORT).show();
                       }
                   });
               }
@@ -7196,7 +7331,6 @@ jobs:
                   swAuto1dmExternal.setChecked(ProxyHelper.isAutoForward1dmEnabled(this));
                   swAuto1dmExternal.setOnCheckedChangeListener((v, checked) -> {
                       ProxyHelper.setAutoForward1dmEnabled(this, checked);
-                      Toast.makeText(this, checked ? "تم تفعيل التحويل التلقائي لـ 1DM+ الخارجي" : "التحميل عبر المحرك المدمج", Toast.LENGTH_SHORT).show();
                   });
 
                   btnDlSpeedProfile.setOnClickListener(v -> showSpeedModeSelectorDialog());
@@ -7211,7 +7345,6 @@ jobs:
                       } else {
                           startService(i);
                       }
-                      Toast.makeText(this, "▶️ جاري استئناف جميع التحميلات...", Toast.LENGTH_SHORT).show();
                       mainHandler.postDelayed(this::refreshDownloadsList, 350);
                   });
 
@@ -7219,7 +7352,6 @@ jobs:
                       Intent i = new Intent(this, DownloadService.class);
                       i.setAction(DownloadService.ACTION_PAUSE_ALL);
                       startService(i);
-                      Toast.makeText(this, "⏸️ تم إيقاف التحميلات مؤقتاً", Toast.LENGTH_SHORT).show();
                       mainHandler.postDelayed(this::refreshDownloadsList, 350);
                   });
 
@@ -7303,7 +7435,6 @@ jobs:
                                   ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                                   if (cm != null) {
                                       cm.setPrimaryClip(ClipData.newPlainText("Download URL", task.url));
-                                      Toast.makeText(this, "تم نسخ الرابط", Toast.LENGTH_SHORT).show();
                                   }
                               }
                           })
@@ -7340,7 +7471,6 @@ jobs:
                               } else {
                                   startService(i);
                               }
-                              Toast.makeText(this, "جاري استكمال التحميل بالرابط الجديد...", Toast.LENGTH_SHORT).show();
                           })
                           .setNegativeButton("إلغاء", null)
                           .show();
@@ -7428,7 +7558,6 @@ jobs:
                                       count++;
                                   }
                               }
-                              Toast.makeText(this, "تمت جدولة " + count + " رابط للتحميل", Toast.LENGTH_SHORT).show();
                               switchHubTab(2);
                           })
                           .setNegativeButton("إلغاء", null)
@@ -7468,7 +7597,6 @@ jobs:
                                       i.setAction(DownloadService.ACTION_PAUSE_ALL);
                                       startService(i);
                                       btnAutoStop.setText("مؤقت");
-                                      Toast.makeText(this, "تم إيقاف جميع التحميلات تلقائياً", Toast.LENGTH_LONG).show();
                                   };
                                   mainHandler.postDelayed(autoStopRunnable, mins * 60_000L);
                                   btnAutoStop.setText(mins + "د");
@@ -7490,7 +7618,6 @@ jobs:
                       intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                       startActivity(Intent.createChooser(intent, "فتح الملف بواسطة"));
                   } catch (Exception e) {
-                      Toast.makeText(this, "تعذر فتح الملف: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                   }
               }
 
