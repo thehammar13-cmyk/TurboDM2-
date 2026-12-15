@@ -1281,23 +1281,19 @@ jobs:
           RC=1
           for attempt in 1 2 3; do
             echo "=== Gradle Build Attempt $attempt of 3 ==="
-            if [ "$attempt" -eq 1 ]; then
-              /opt/gradle-8.7/bin/gradle assembleDebug assembleRelease --no-daemon --stacktrace > /tmp/gradle.log 2>&1
-            else
-              /opt/gradle-8.7/bin/gradle assembleDebug assembleRelease --no-daemon --refresh-dependencies --stacktrace > /tmp/gradle.log 2>&1
-            fi
+            /opt/gradle-8.7/bin/gradle assembleDebug assembleRelease --no-daemon --stacktrace > /tmp/gradle.log 2>&1
             RC=$?
             if [ $RC -eq 0 ]; then
               break
             fi
-            echo "Attempt $attempt failed with exit code $RC, retrying in 4s..."
-            sleep 4
+            echo "Attempt $attempt failed with exit code $RC, retrying in 3s..."
+            sleep 3
           done
           if [ $RC -ne 0 ]; then
-            echo "=== ROOT CAUSE SUMMARY ==="
-            grep -E "error:|Error:|FAILURE:|Caused by:" /tmp/gradle.log | head -n 25 || true
+            echo "=== EXACT FAILURE DETAILS ==="
+            grep -E "FAILURE:|Caused by:|Could not|Execution failed|error:" /tmp/gradle.log | head -n 40 || true
             echo "=== TAIL OF LOG ==="
-            tail -n 25 /tmp/gradle.log || true
+            tail -n 35 /tmp/gradle.log || true
             exit $RC
           fi
 
