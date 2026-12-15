@@ -5870,39 +5870,118 @@ jobs:
 
               // ==================== 2. التحميل المباشر: الفيديو/البث المشاهَد حالياً ====================
               private void openDirectWatchedMediaDownload() {
-                  WebView wv = getCurrentWebView();
-                  String pageUrl = (wv != null && wv.getUrl() != null) ? wv.getUrl() : "";
-                  String title = !currentPageTitle.isEmpty() ? currentPageTitle
+                  final WebView wv = getCurrentWebView();
+                  final String pageUrl = (wv != null && wv.getUrl() != null) ? wv.getUrl() : "";
+                  final String fallbackTitle = !currentPageTitle.isEmpty() ? currentPageTitle
                           : ((wv != null && wv.getTitle() != null) ? wv.getTitle() : "فيديو_مباشر");
 
-                  String targetStream = !activeWatchedVideoUrl.isEmpty() ? activeWatchedVideoUrl : "";
-
-                  if (targetStream.isEmpty()) {
-                      boolean isWatchPage = pageUrl.contains("/watch") || pageUrl.contains("/shorts/")
-                              || pageUrl.contains("/video") || pageUrl.contains(".mp4") || pageUrl.contains(".m3u8");
-                      if (!isWatchPage) {
-                          new AlertDialog.Builder(this)
-                                  .setTitle("⬇️ التحميل المباشر")
-                                  .setMessage("لم يتم تشغيل فيديو محدد بعد.\n\n• لالتقاط كل الفيديوهات الظاهرة في الصفحة استخدم «ملتقط الوسائط الذكي».\n• أو شغّل الفيديو لثانيتين ليلتقط المحرك رابط البث المباشر الفعلي.")
-                                  .setPositiveButton("فتح ملتقط الوسائط الذكي", (d, w) -> openSmartDownloadGallery())
-                                  .setNegativeButton("حسناً", null)
-                                  .show();
-                          return;
-                      }
-                      if (AdBlocker.isYouTubeWatchUrl(pageUrl)) {
-                          WebView curWv = getCurrentWebView();
-                          if (curWv != null) {
-                              curWv.evaluateJavascript("javascript:(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}if(window._novaRescan)window._novaRescan();})()", null);
-                          }
-                          return;
-                      }
-                      targetStream = pageUrl;
+                  if (wv == null) {
+                      launchWatchedStreamPicker(pageUrl, fallbackTitle, currentPageThumb);
+                      return;
                   }
 
+                  // فحص حي وفوري لعنصر <video> المشاهَد حالياً على الشاشة (أكبر مساحة مرئية أو قيد التشغيل الآن)
+                  String probeActiveJs = "(function(){" +
+                          "try{" +
+                          "  var vids=document.querySelectorAll('video');" +
+                          "  var best=null; var bestScore=-1;" +
+                          "  var vh=window.innerHeight||document.documentElement.clientHeight||800;" +
+                          "  var vw=window.innerWidth||document.documentElement.clientWidth||400;" +
+                          "  for(var i=0;i<vids.length;i++){" +
+                          "    var v=vids[i];" +
+                          "    var r=v.getBoundingClientRect();" +
+                          "    var w=r.width||v.offsetWidth||0;" +
+                          "    var h=r.height||v.offsetHeight||0;" +
+                          "    if(w<90 || h<60) continue;" +
+                          "    var visW=Math.max(0,Math.min(r.right,vw)-Math.max(r.left,0));" +
+                          "    var visH=Math.max(0,Math.min(r.bottom,vh)-Math.max(r.top,0));" +
+                          "    var area=visW*visH;" +
+                          "    var score=area;" +
+                          "    if(!v.paused && !v.ended && v.readyState>=2) score+=1000000;" +
+                          "    if(window._novaActiveVideoEl===v) score+=400000;" +
+                          "    if(v._novaLastPlayedAt) score+=Math.min(200000, Math.floor(v._novaLastPlayedAt/10000000));" +
+                          "    if(score>bestScore){bestScore=score;best=v;}" +
+                          "  }" +
+                          "  if(!best) return JSON.stringify({found:false});" +
+                          "  var src=best.currentSrc||best.src||'';" +
+                          "  if(!src){var sEl=best.querySelector('source[src]');if(sEl)src=sEl.src||'';}" +
+                          "  var box=best.closest('article,section,li,[class*=\"player\"],[class*=\"video\"],[class*=\"post\"],[class*=\"card\"],[class*=\"item\"],div')||best.parentElement;" +
+                          "  var tEl=box?box.querySelector('h1,h2,h3,h4,#video-title,.media-item-headline,.title,[role=\"heading\"]'):null;" +
+                          "  var vTitle=(tEl?tEl.innerText:(best.getAttribute('title')||best.getAttribute('aria-label')||document.title||'')).trim().replace(/\\s+/g,' ');" +
+                          "  var poster=best.poster||'';" +
+                          "  var isBlob=(src.indexOf('blob:')===0);" +
+                          "  return JSON.stringify({found:true,src:src,isBlob:isBlob,title:vTitle,poster:poster,playing:(!best.paused && !best.ended)});" +
+                          "}catch(e){return JSON.stringify({found:false});}" +
+                          "})()";
+
+                  wv.evaluateJavascript(probeActiveJs, rawResult -> {
+                      String exactSrc = "";
+                      String exactTitle = fallbackTitle;
+                      String exactThumb = currentPageThumb;
+                      boolean isBlob = false;
+
+                      try {
+                          if (rawResult != null && rawResult.length() > 2) {
+                              String unquoted = rawResult;
+                              if (unquoted.startsWith("\"") && unquoted.endsWith("\"")) {
+                                  unquoted = new JSONObject("{\"s\":" + rawResult + "}").getString("s");
+                              }
+                              JSONObject info = new JSONObject(unquoted);
+                              if (info.optBoolean("found", false)) {
+                                  isBlob = info.optBoolean("isBlob", false);
+                                  String s = info.optString("src", "").trim();
+                                  if (!s.isEmpty() && s.startsWith("http") && !isBlob) {
+                                      exactSrc = AdBlocker.cleanStreamUrl(s);
+                                  }
+                                  String t = info.optString("title", "").trim();
+                                  if (!t.isEmpty() && t.length() >= 2) {
+                                      exactTitle = t;
+                                  }
+                                  String p = info.optString("poster", "").trim();
+                                  if (!p.isEmpty() && p.startsWith("http")) {
+                                      exactThumb = p;
+                                  }
+                              }
+                          }
+                      } catch (Exception ignored) {}
+
+                      // 1. إذا كان للفيديو المشاهَد رابط http مباشر (MP4 / M3U8)، نعتمده فوراً بدقة 100%
+                      if (!exactSrc.isEmpty() && !AdBlocker.isYouTubeWatchUrl(exactSrc)) {
+                          activeWatchedVideoUrl = exactSrc;
+                          launchWatchedStreamPicker(exactSrc, exactTitle, exactThumb);
+                          return;
+                      }
+
+                      // 2. إذا كان المشغل يستخدم blob: (مثل يوتيوب أو مشغلات HLS/DASH)، نستخدم البث الملتقط للفيديو النشط
+                      String targetStream = !activeWatchedVideoUrl.isEmpty() ? activeWatchedVideoUrl : "";
+                      if (targetStream.isEmpty()) {
+                          boolean isWatchPage = pageUrl.contains("/watch") || pageUrl.contains("/shorts/")
+                                  || pageUrl.contains("/video") || pageUrl.contains(".mp4") || pageUrl.contains(".m3u8");
+                          if (!isWatchPage && !isBlob) {
+                              new AlertDialog.Builder(this)
+                                      .setTitle("⬇️ التحميل المباشر")
+                                      .setMessage("لم يتم تشغيل فيديو محدد بعد.\n\n• لالتقاط كل الفيديوهات الظاهرة في الصفحة استخدم «ملتقط الوسائط الذكي».\n• أو شغّل الفيديو لثانيتين ليلتقط المحرك رابط البث المباشر الفعلي.")
+                                      .setPositiveButton("فتح ملتقط الوسائط الذكي", (d, w) -> openSmartDownloadGallery())
+                                      .setNegativeButton("حسناً", null)
+                                      .show();
+                              return;
+                          }
+                          if (AdBlocker.isYouTubeWatchUrl(pageUrl)) {
+                              wv.evaluateJavascript("javascript:(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}if(window._novaRescan)window._novaRescan();})()", null);
+                              return;
+                          }
+                          targetStream = pageUrl;
+                      }
+
+                      launchWatchedStreamPicker(targetStream, exactTitle, exactThumb);
+                  });
+              }
+
+              private void launchWatchedStreamPicker(String targetStream, String title, String thumb) {
                   MediaItem watchedItem = new MediaItem(
                           targetStream,
                           title,
-                          currentPageThumb,
+                          thumb,
                           "🎬 الفيديو المشاهَد حالياً",
                           "mp4",
                           "متعدد الجودات (1080p / 720p / MP3)",
@@ -5910,6 +5989,7 @@ jobs:
                           true
                   );
                   watchedItem.qualityBadge = AdBlocker.detectQualityLabel(targetStream);
+                  watchedItem.category = "watched_direct";
                   showFormatAndQualityPicker(watchedItem);
               }
 
@@ -5988,19 +6068,22 @@ jobs:
                                   final String targetVideoId = ytId;
                                   final String fallbackUrl = downloadUrl;
                                   final String pageCookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+                                  final boolean isCurrentOpenYt = targetVideoId.equals(currentOpenYouTubeId);
 
                                   new Thread(() -> {
                                       com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
                                               com.novabrowser.app.utils.YouTubeStreamResolver.resolveVideoStreams(targetVideoId, pageCookies);
                                       String resolvedUrl = rs.pickForQualityIndex(selectedWhich);
-                                      if (resolvedUrl.isEmpty()) {
+                                      if (resolvedUrl.isEmpty() && isCurrentOpenYt) {
                                           if (selectedWhich == 0 && capturedStreamsByQuality.containsKey("1080p")) resolvedUrl = capturedStreamsByQuality.get("1080p");
                                           else if (selectedWhich == 1 && capturedStreamsByQuality.containsKey("720p")) resolvedUrl = capturedStreamsByQuality.get("720p");
                                           else if (selectedWhich == 2 && capturedStreamsByQuality.containsKey("480p")) resolvedUrl = capturedStreamsByQuality.get("480p");
                                           else if (selectedWhich == 3 && capturedStreamsByQuality.containsKey("360p")) resolvedUrl = capturedStreamsByQuality.get("360p");
                                           else if ((selectedWhich == 4 || selectedWhich == 5) && !activeWatchedAudioUrl.isEmpty()) resolvedUrl = activeWatchedAudioUrl;
                                           else if (!activeWatchedVideoUrl.isEmpty()) resolvedUrl = activeWatchedVideoUrl;
-                                          else resolvedUrl = fallbackUrl;
+                                      }
+                                      if (resolvedUrl.isEmpty()) {
+                                          resolvedUrl = fallbackUrl;
                                       }
                                       final String finalUrl = AdBlocker.cleanStreamUrl(resolvedUrl);
                                       final String cookies = CookieManager.getInstance().getCookie(finalUrl);
@@ -6015,7 +6098,11 @@ jobs:
                                   return;
                               }
 
-                              if (item.isVideo) {
+                              // لا نستبدل الرابط المختار من المعرض الذكي بروابط فيديو آخر!
+                              // نستخدم خريطة الجودات فقط للفيديو المشاهَد حالياً عندما يكون البث متعدد الجودات (DASH/googlevideo)
+                              boolean isSameActiveWatched = "watched_direct".equals(item.category)
+                                      || (!activeWatchedVideoUrl.isEmpty() && downloadUrl.equals(activeWatchedVideoUrl));
+                              if (item.isVideo && isSameActiveWatched && downloadUrl.contains("googlevideo.com")) {
                                   if (which == 0 && capturedStreamsByQuality.containsKey("1080p")) {
                                       downloadUrl = capturedStreamsByQuality.get("1080p");
                                   } else if (which == 1 && capturedStreamsByQuality.containsKey("720p")) {
@@ -6045,12 +6132,25 @@ jobs:
               public class NovaStreamBridge {
                   @JavascriptInterface
                   public void onVideoPlaybackState(final boolean isPlaying, final String activeSrc) {
+                      onVideoPlaybackStateWithTitle(isPlaying, activeSrc, "");
+                  }
+
+                  @JavascriptInterface
+                  public void onVideoPlaybackStateWithTitle(final boolean isPlaying, final String activeSrc, final String videoTitle) {
                       ProxyHelper.setLiveStreamActive(isPlaying);
+                      if (videoTitle != null && !videoTitle.trim().isEmpty()) {
+                          currentPageTitle = videoTitle.trim();
+                      }
                       if (activeSrc != null && activeSrc.startsWith("http") && !activeSrc.startsWith("blob:")) {
                           String cleaned = AdBlocker.cleanStreamUrl(activeSrc);
-                          if (!AdBlocker.isYouTubeWatchUrl(cleaned)) {
+                          if (!AdBlocker.isYouTubeWatchUrl(cleaned) && !AdBlocker.isAdHost(cleaned)) {
                               activeWatchedVideoUrl = cleaned;
                               capturedStreamsByQuality.put("best", cleaned);
+                          }
+                      } else if (isPlaying && activeSrc != null && activeSrc.startsWith("blob:")) {
+                          // عند بدء تشغيل مشغل blob: جديد، امسح أي رابط mp4 قديم لا يخص هذا المشغل
+                          if (!activeWatchedVideoUrl.isEmpty() && !activeWatchedVideoUrl.contains(".m3u8") && !activeWatchedVideoUrl.contains("googlevideo.com")) {
+                              activeWatchedVideoUrl = "";
                           }
                       }
                       runOnUiThread(() -> {
@@ -6112,9 +6212,14 @@ jobs:
                       if (!pageTitle.isEmpty()) currentPageTitle = pageTitle;
                       if (!pageThumb.isEmpty()) currentPageThumb = pageThumb;
 
+                      boolean mainVideoIsBlob = root.optBoolean("mainVideoIsBlob", false);
                       String watchedSrc = root.optString("watchedSrc", "");
-                      if (!watchedSrc.isEmpty() && watchedSrc.startsWith("http") && !watchedSrc.startsWith("blob:")) {
-                          activeWatchedVideoUrl = watchedSrc;
+                      String watchedTitle = root.optString("watchedTitle", "");
+                      if (!watchedTitle.isEmpty()) {
+                          currentPageTitle = watchedTitle;
+                      }
+                      if (!mainVideoIsBlob && !watchedSrc.isEmpty() && watchedSrc.startsWith("http") && !watchedSrc.startsWith("blob:")) {
+                          activeWatchedVideoUrl = AdBlocker.cleanStreamUrl(watchedSrc);
                       }
 
                       JSONArray arr = root.optJSONArray("items");
@@ -6191,6 +6296,13 @@ jobs:
                           "  if(m3) return m3[1];" +
                           "  return '';" +
                           "}" +
+                          "function getNearestVideoTitle(v){" +
+                          "  if(!v) return pTitle||'فيديو الصفحة';" +
+                          "  var box=v.closest('article,section,li,[class*=\"player\"],[class*=\"video\"],[class*=\"post\"],[class*=\"card\"],[class*=\"item\"],div')||v.parentElement;" +
+                          "  var tEl=box?box.querySelector('h1,h2,h3,h4,#video-title,.media-item-headline,.title,[role=\"heading\"]'):null;" +
+                          "  var t=(tEl?tEl.innerText:(v.getAttribute('title')||v.getAttribute('aria-label')||pTitle||'')).trim().replace(/\\s+/g,' ');" +
+                          "  return t||pTitle||'فيديو الصفحة';" +
+                          "}" +
                           "var ytAnchors=document.querySelectorAll('a[href*=\"/watch?v=\"],a[href*=\"/shorts/\"],a[href*=\"youtu.be/\"]');" +
                           "for(var i=0;i<ytAnchors.length;i++){" +
                           "  var a=ytAnchors[i];" +
@@ -6209,21 +6321,67 @@ jobs:
                           "  list.push({url:href,title:vTitle,thumb:thumb,type:'🎬 فيديو يوتيوب',ext:'mp4',sizeLabel:estSizeFromDur(dur),category:'video',isVideo:true});" +
                           "}" +
                           "var watchedSrc='';" +
+                          "var watchedTitle='';" +
+                          "var mainVideoIsBlob=false;" +
+                          "var bestVid=null;" +
+                          "var bestScore=-1;" +
+                          "var vh=window.innerHeight||document.documentElement.clientHeight||800;" +
+                          "var vw=window.innerWidth||document.documentElement.clientWidth||400;" +
                           "var vids=document.querySelectorAll('video');" +
                           "for(var vIdx=0;vIdx<vids.length;vIdx++){" +
                           "  var v=vids[vIdx];" +
                           "  var src=v.currentSrc||v.src||'';" +
-                          "  if(src && src.indexOf('http')===0 && src.indexOf('blob:')!==0){" +
-                          "    watchedSrc=src;" +
+                          "  if(!src){var sEl=v.querySelector('source[src]');if(sEl)src=sEl.src||'';}" +
+                          "  var r=v.getBoundingClientRect();" +
+                          "  var w=r.width||v.offsetWidth||0;" +
+                          "  var h=r.height||v.offsetHeight||0;" +
+                          "  if(w>=90 && h>=60){" +
+                          "    var visW=Math.max(0,Math.min(r.right,vw)-Math.max(r.left,0));" +
+                          "    var visH=Math.max(0,Math.min(r.bottom,vh)-Math.max(r.top,0));" +
+                          "    var score=visW*visH;" +
+                          "    if(!v.paused && !v.ended && v.readyState>=2) score+=1000000;" +
+                          "    if(window._novaActiveVideoEl===v) score+=400000;" +
+                          "    if(v._novaLastPlayedAt) score+=Math.min(200000, Math.floor(v._novaLastPlayedAt/10000000));" +
+                          "    if(score>bestScore){bestScore=score;bestVid=v;}" +
+                          "  }" +
+                          "  if(src && src.indexOf('http')===0 && src.indexOf('blob:')!==0 && !seen[src]){" +
+                          "    seen[src]=true;" +
                           "    var poster=v.poster||pThumb;" +
                           "    var curVid=extractYtId(location.href);" +
                           "    if(curVid) poster='https://i.ytimg.com/vi/'+curVid+'/hqdefault.jpg';" +
-                          "    list.push({url:src,title:pTitle||'فيديو الصفحة',thumb:poster,type:'🎬 فيديو نشط',ext:'mp4',sizeLabel:'جاري الحساب...',category:'video',isVideo:true});" +
+                          "    var itemTitle=getNearestVideoTitle(v);" +
+                          "    var isPlayingNow=(!v.paused && !v.ended);" +
+                          "    list.push({url:src,title:itemTitle,thumb:poster,type:(isPlayingNow?'▶️ فيديو يعمل الآن':'🎬 فيديو في الصفحة'),ext:'mp4',sizeLabel:'جاري الحساب...',category:'video',isVideo:true});" +
                           "  }" +
                           "  if(!v._novaHooked){" +
                           "    v._novaHooked=true;" +
-                          "    v.addEventListener('play',function(){if(window.NovaBridge)NovaBridge.onVideoPlaybackState(true,this.currentSrc||this.src||'');});" +
-                          "    v.addEventListener('pause',function(){if(window.NovaBridge)NovaBridge.onVideoPlaybackState(false,'');});" +
+                          "    var notifyPlay=function(){" +
+                          "      var rr=this.getBoundingClientRect();" +
+                          "      if((rr.width||this.offsetWidth||0)<90 || (rr.height||this.offsetHeight||0)<60) return;" +
+                          "      this._novaLastPlayedAt=Date.now();" +
+                          "      window._novaActiveVideoEl=this;" +
+                          "      var sNow=this.currentSrc||this.src||'';" +
+                          "      if(!sNow){var se=this.querySelector('source[src]');if(se)sNow=se.src||'';}" +
+                          "      var tNow=getNearestVideoTitle(this);" +
+                          "      if(window.NovaBridge && NovaBridge.onVideoPlaybackStateWithTitle){" +
+                          "        NovaBridge.onVideoPlaybackStateWithTitle(true, sNow, tNow);" +
+                          "      }else if(window.NovaBridge){" +
+                          "        NovaBridge.onVideoPlaybackState(true, sNow);" +
+                          "      }" +
+                          "    };" +
+                          "    v.addEventListener('play',notifyPlay);" +
+                          "    v.addEventListener('playing',notifyPlay);" +
+                          "    v.addEventListener('pause',function(){if(window._novaActiveVideoEl===this && window.NovaBridge)NovaBridge.onVideoPlaybackState(false,'');});" +
+                          "  }" +
+                          "}" +
+                          "if(bestVid){" +
+                          "  var bSrc=bestVid.currentSrc||bestVid.src||'';" +
+                          "  if(!bSrc){var bs=bestVid.querySelector('source[src]');if(bs)bSrc=bs.src||'';}" +
+                          "  watchedTitle=getNearestVideoTitle(bestVid);" +
+                          "  if(bSrc.indexOf('blob:')===0){" +
+                          "    mainVideoIsBlob=true;" +
+                          "  }else if(bSrc && bSrc.indexOf('http')===0){" +
+                          "    watchedSrc=bSrc;" +
                           "  }" +
                           "}" +
                           "var links=document.querySelectorAll('a[href]');" +
@@ -6258,19 +6416,22 @@ jobs:
                           "  }" +
                           "}" +
                           "if(window.NovaBridge){" +
-                          "  NovaBridge.onPageCatalogScanned(JSON.stringify({pageTitle:pTitle,pageThumb:pThumb,watchedSrc:watchedSrc,items:list}));" +
+                          "  NovaBridge.onPageCatalogScanned(JSON.stringify({pageTitle:pTitle,pageThumb:pThumb,watchedSrc:watchedSrc,watchedTitle:watchedTitle,mainVideoIsBlob:mainVideoIsBlob,items:list}));" +
                           "}" +
                           "try{" +
                           "  var pr=window.ytInitialPlayerResponse;" +
                           "  var curId=extractYtId(location.href);" +
-                          "  if(pr && pr.streamingData && curId && window.NovaBridge && NovaBridge.onPlayerStreamingDataCaptured){" +
-                          "    NovaBridge.onPlayerStreamingDataCaptured(curId, JSON.stringify(pr));" +
-                          "  }" +
-                          "  if(pr && pr.streamingData && Array.isArray(pr.streamingData.formats)){" +
-                          "    for(var fIdx=0;fIdx<pr.streamingData.formats.length;fIdx++){" +
-                          "      var fmt=pr.streamingData.formats[fIdx];" +
-                          "      if(fmt && fmt.url && fmt.url.indexOf('http')===0 && fmt.url.indexOf('ump=1')<0 && window.NovaBridge && NovaBridge.onVideoPlaybackState){" +
-                          "        NovaBridge.onVideoPlaybackState(true, fmt.url);" +
+                          "  var prVid=(pr && pr.videoDetails && pr.videoDetails.videoId)?pr.videoDetails.videoId:'';" +
+                          "  if(pr && pr.streamingData && curId && prVid===curId){" +
+                          "    if(window.NovaBridge && NovaBridge.onPlayerStreamingDataCaptured){" +
+                          "      NovaBridge.onPlayerStreamingDataCaptured(curId, JSON.stringify(pr));" +
+                          "    }" +
+                          "    if(Array.isArray(pr.streamingData.formats)){" +
+                          "      for(var fIdx=0;fIdx<pr.streamingData.formats.length;fIdx++){" +
+                          "        var fmt=pr.streamingData.formats[fIdx];" +
+                          "        if(fmt && fmt.url && fmt.url.indexOf('http')===0 && fmt.url.indexOf('ump=1')<0 && window.NovaBridge && NovaBridge.onVideoPlaybackState){" +
+                          "          NovaBridge.onVideoPlaybackState(true, fmt.url);" +
+                          "        }" +
                           "      }" +
                           "    }" +
                           "  }" +
@@ -6324,16 +6485,16 @@ jobs:
                           "    }" +
                           "    var directVid=el.closest('video');" +
                           "    if(!directVid){" +
-                          "      var vWrap=el.closest('[class*="player"],[class*="video"],[id*="player"],[id*="video"],figure,section,div');" +
+                          "      var vWrap=el.closest('[class*=\"player\"],[class*=\"video\"],[id*=\"player\"],[id*=\"video\"],figure,section,div');" +
                           "      if(vWrap) directVid=vWrap.querySelector('video');" +
                           "    }" +
                           "    if(directVid){" +
                           "      var vSrc=directVid.currentSrc||directVid.src||'';" +
                           "      if(!vSrc){var sEl=directVid.querySelector('source[src]');if(sEl)vSrc=sEl.src||'';}" +
                           "      if(vSrc && vSrc.indexOf('http')===0 && vSrc.indexOf('blob:')!==0){" +
-                          "        return {url:vSrc, title:document.title||'فيديو'};" +
+                          "        return {url:vSrc, title:getNearestVideoTitle(directVid)};" +
                           "      }" +
-                          "      return {url:location.href, title:document.title||'مشغل 2'};" +
+                          "      return {url:location.href, title:getNearestVideoTitle(directVid)};" +
                           "    }" +
                           "    var dataHolder=el.closest('[data-video-url],[data-video],[data-mp4],[data-stream],[data-src]');" +
                           "    if(dataHolder){" +
@@ -6711,7 +6872,11 @@ jobs:
                               ProxyHelper.setLiveStreamActive(true);
                           }
                           if (AdBlocker.isMediaOrDownloadableUrl(reqUrl)) {
-                              runOnUiThread(() -> onNetworkStreamIntercepted(reqUrl));
+                              runOnUiThread(() -> {
+                                  if (getCurrentWebView() == view) {
+                                      onNetworkStreamIntercepted(reqUrl);
+                                  }
+                              });
                           }
                           return super.shouldInterceptRequest(view, request);
                       }
@@ -6794,9 +6959,10 @@ jobs:
                           super.doUpdateVisitedHistory(view, url, isReload);
                           tab.url = url;
                           if (getCurrentWebView() == view && url != null && !HOME_URL.equals(url)) {
+                              String prevUrl = etUrl.getText() != null ? etUrl.getText().toString() : "";
                               String newYtId = AdBlocker.extractYouTubeVideoId(url);
-                              if (!newYtId.isEmpty() && !newYtId.equals(currentOpenYouTubeId)) {
-                                  currentOpenYouTubeId = newYtId;
+                              if ((!newYtId.isEmpty() && !newYtId.equals(currentOpenYouTubeId)) || !url.equals(prevUrl)) {
+                                  if (!newYtId.isEmpty()) currentOpenYouTubeId = newYtId;
                                   capturedStreamsByQuality.clear();
                                   activeWatchedVideoUrl = "";
                                   activeWatchedAudioUrl = "";
