@@ -954,16 +954,40 @@ jobs:
                                       android:textStyle="bold" />
 
                                   <TextView
+                                      android:id="@+id/btnDualSpeedDown"
+                                      android:layout_width="20dp"
+                                      android:layout_height="22dp"
+                                      android:layout_marginEnd="2dp"
+                                      android:background="@drawable/bg_pill_badge"
+                                      android:gravity="center"
+                                      android:text="−"
+                                      android:textColor="@color/text_primary"
+                                      android:textSize="10sp"
+                                      android:textStyle="bold" />
+
+                                  <TextView
                                       android:id="@+id/btnDualSpeed"
                                       android:layout_width="wrap_content"
                                       android:layout_height="22dp"
-                                      android:layout_marginEnd="3dp"
+                                      android:layout_marginEnd="2dp"
                                       android:background="@drawable/bg_pill_badge"
                                       android:gravity="center"
                                       android:paddingHorizontal="5dp"
                                       android:text="1.25x"
                                       android:textColor="@color/accent_blue"
                                       android:textSize="8.5sp"
+                                      android:textStyle="bold" />
+
+                                  <TextView
+                                      android:id="@+id/btnDualSpeedUp"
+                                      android:layout_width="20dp"
+                                      android:layout_height="22dp"
+                                      android:layout_marginEnd="3dp"
+                                      android:background="@drawable/bg_pill_badge"
+                                      android:gravity="center"
+                                      android:text="+"
+                                      android:textColor="@color/accent_gold"
+                                      android:textSize="10sp"
                                       android:textStyle="bold" />
 
                                   <TextView
@@ -4946,6 +4970,60 @@ jobs:
               }
 
               // ==================== المشغل الثاني المزدوج داخل نفس الصفحة ====================
+              private void updateDualSpeedDisplay() {
+                  if (btnDualSpeed != null) {
+                      btnDualSpeed.setText(String.format(Locale.US, "%.2fx", dualPlaybackRate));
+                  }
+                  if (dualWebView != null) {
+                      dualWebView.evaluateJavascript(
+                              "javascript:(function(){window._novaDualRate=" + dualPlaybackRate + ";var vids=document.querySelectorAll('video');for(var i=0;i<vids.length;i++){vids[i].playbackRate=" + dualPlaybackRate + ";if(vids[i].paused&&!vids[i]._novaManualPause)vids[i].play().catch(function(){});}})()",
+                              null);
+                  }
+              }
+
+              private void cycleDualPlaybackSpeed() {
+                  float[] presets = new float[]{1.0f, 1.25f, 1.50f, 1.75f, 2.0f, 2.50f, 3.0f};
+                  float next = 1.25f;
+                  for (int i = 0; i < presets.length; i++) {
+                      if (Math.abs(dualPlaybackRate - presets[i]) < 0.04f) {
+                          next = presets[(i + 1) % presets.length];
+                          break;
+                      }
+                  }
+                  dualPlaybackRate = next;
+                  updateDualSpeedDisplay();
+                  Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
+              }
+
+              private void showDualSpeedPickerDialog() {
+                  final String[] labels = {
+                          "0.75x — بطيء للتدقيق",
+                          "1.00x — السرعة الطبيعية",
+                          "1.25x — سريع ومريح (افتراضي)",
+                          "1.50x — سريع جداً",
+                          "1.75x — فائق السرعة",
+                          "2.00x — ضعف السرعة",
+                          "2.50x — سرعة قصوى"
+                  };
+                  final float[] values = {0.75f, 1.0f, 1.25f, 1.50f, 1.75f, 2.0f, 2.50f};
+                  int checked = 2;
+                  for (int i = 0; i < values.length; i++) {
+                      if (Math.abs(dualPlaybackRate - values[i]) < 0.04f) {
+                          checked = i;
+                          break;
+                      }
+                  }
+                  new AlertDialog.Builder(this)
+                          .setTitle("⚡ اختر سرعة المشغل الثاني")
+                          .setSingleChoiceItems(labels, checked, (d, which) -> {
+                              dualPlaybackRate = values[which];
+                              updateDualSpeedDisplay();
+                              d.dismiss();
+                          })
+                          .setNegativeButton("إغلاق", null)
+                          .show();
+              }
+
               @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
               private void initDualMiniPlayer() {
                   dualMiniPlayerCard = findViewById(R.id.dualMiniPlayerCard);
@@ -4953,31 +5031,34 @@ jobs:
                   tvDualPlayerTitle = findViewById(R.id.tvDualPlayerTitle);
                   btnDualMute = findViewById(R.id.btnDualMute);
                   btnDualSpeed = findViewById(R.id.btnDualSpeed);
+                  View btnDualSpeedDown = findViewById(R.id.btnDualSpeedDown);
+                  View btnDualSpeedUp = findViewById(R.id.btnDualSpeedUp);
 
                   if (dualMiniPlayerCard == null) return;
 
                   findViewById(R.id.btnDualClose).setOnClickListener(v -> closeDualMiniPlayer());
 
+                  if (btnDualSpeedDown != null) {
+                      btnDualSpeedDown.setOnClickListener(v -> {
+                          dualPlaybackRate = Math.max(0.50f, Math.round((dualPlaybackRate - 0.25f) * 100f) / 100f);
+                          updateDualSpeedDisplay();
+                          Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
+                      });
+                  }
+
+                  if (btnDualSpeedUp != null) {
+                      btnDualSpeedUp.setOnClickListener(v -> {
+                          dualPlaybackRate = Math.min(3.00f, Math.round((dualPlaybackRate + 0.25f) * 100f) / 100f);
+                          updateDualSpeedDisplay();
+                          Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
+                      });
+                  }
+
                   if (btnDualSpeed != null) {
-                      btnDualSpeed.setOnClickListener(v -> {
-                          if (Math.abs(dualPlaybackRate - 1.25f) < 0.05f) {
-                              dualPlaybackRate = 1.50f;
-                              btnDualSpeed.setText("1.50x");
-                          } else if (Math.abs(dualPlaybackRate - 1.50f) < 0.05f) {
-                              dualPlaybackRate = 1.75f;
-                              btnDualSpeed.setText("1.75x");
-                          } else if (Math.abs(dualPlaybackRate - 1.75f) < 0.05f) {
-                              dualPlaybackRate = 2.0f;
-                              btnDualSpeed.setText("2.0x");
-                          } else if (Math.abs(dualPlaybackRate - 2.0f) < 0.05f) {
-                              dualPlaybackRate = 1.0f;
-                              btnDualSpeed.setText("1.0x");
-                          } else {
-                              dualPlaybackRate = 1.25f;
-                              btnDualSpeed.setText("1.25x");
-                          }
-                          injectDualPlayerAutoPlayJs(dualWebView);
-                          Toast.makeText(this, "⚡ سرعة المشغل الثاني: " + btnDualSpeed.getText(), Toast.LENGTH_SHORT).show();
+                      btnDualSpeed.setOnClickListener(v -> cycleDualPlaybackSpeed());
+                      btnDualSpeed.setOnLongClickListener(v -> {
+                          showDualSpeedPickerDialog();
+                          return true;
                       });
                   }
 
@@ -4986,7 +5067,7 @@ jobs:
                       btnDualMute.setText(isDualPlayerMuted ? "🔇" : "🔊");
                       if (dualWebView != null) {
                           dualWebView.evaluateJavascript(
-                                  "javascript:(function(){var vids=document.querySelectorAll('video,audio');for(var i=0;i<vids.length;i++){vids[i].muted=" + isDualPlayerMuted + ";}})()",
+                                  "javascript:(function(){window._novaDualMuted=" + isDualPlayerMuted + ";var vids=document.querySelectorAll('video,audio');for(var i=0;i<vids.length;i++){vids[i].muted=" + isDualPlayerMuted + ";}})()",
                                   null);
                       }
                   });
@@ -5039,6 +5120,33 @@ jobs:
                   });
               }
 
+              private String buildNativeDualPlayerHtml(String streamUrl, String fallbackWatchUrl) {
+                  String safeStream = streamUrl.replace("\\", "\\\\").replace("'", "\\'");
+                  String safeFallback = fallbackWatchUrl.replace("\\", "\\\\").replace("'", "\\'");
+                  return "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>" +
+                          "<style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center;}" +
+                          "video{width:100%;height:100%;object-fit:contain;background:#000;}</style></head><body>" +
+                          "<video id='v' src='" + safeStream + "' autoplay playsinline webkit-playsinline controls></video>" +
+                          "<script>" +
+                          "window._novaDualRate=" + dualPlaybackRate + ";" +
+                          "window._novaDualMuted=" + isDualPlayerMuted + ";" +
+                          "var v=document.getElementById('v');" +
+                          "var fb='" + safeFallback + "';" +
+                          "function syncV(){" +
+                          "  var r=window._novaDualRate||1.25;" +
+                          "  v.muted=!!window._novaDualMuted;" +
+                          "  if(Math.abs(v.playbackRate-r)>0.02) v.playbackRate=r;" +
+                          "  if(v.paused && !v._novaManualPause){v.play().catch(function(){});}" +
+                          "}" +
+                          "v.addEventListener('loadedmetadata',syncV);" +
+                          "v.addEventListener('play',function(){v._novaManualPause=false;syncV();});" +
+                          "v.addEventListener('playing',syncV);" +
+                          "v.addEventListener('pointerdown',function(){v._novaManualPause=!v.paused;});" +
+                          "v.addEventListener('error',function(){if(fb){location.replace(fb);}});" +
+                          "syncV();setInterval(syncV,300);" +
+                          "</script></body></html>";
+              }
+
               @SuppressLint("SetJavaScriptEnabled")
               private void openDualMiniPlayer(String targetUrl, String title) {
                   if (targetUrl == null || targetUrl.trim().isEmpty()) return;
@@ -5053,13 +5161,12 @@ jobs:
                   // 2. تجهيز رابط الفيديو للمشغل الثاني وضبط السرعة الافتراضية على 1.25x
                   String rawUrl = targetUrl.trim();
                   currentDualOriginalUrl = rawUrl;
-                  String playUrl = rawUrl;
                   final String ytId = AdBlocker.extractYouTubeVideoId(rawUrl);
+                  final String fallbackMobileUrl = !ytId.isEmpty() ? ("https://m.youtube.com/watch?v=" + ytId) : rawUrl;
                   if (!ytId.isEmpty()) {
-                      currentDualOriginalUrl = "https://m.youtube.com/watch?v=" + ytId;
-                      playUrl = "https://www.youtube.com/embed/" + ytId + "?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1";
+                      currentDualOriginalUrl = fallbackMobileUrl;
                   }
-                  currentDualVideoUrl = playUrl;
+                  currentDualVideoUrl = fallbackMobileUrl;
 
                   if (dualPlaybackRate <= 1.01f) {
                       dualPlaybackRate = 1.25f;
@@ -5093,8 +5200,6 @@ jobs:
                   CookieManager.getInstance().setAcceptCookie(true);
                   CookieManager.getInstance().setAcceptThirdPartyCookies(dualWebView, true);
 
-                  final boolean[] fellBackToMobileWatch = new boolean[]{false};
-
                   dualWebView.setWebViewClient(new WebViewClient() {
                       @Nullable
                       @Override
@@ -5109,23 +5214,9 @@ jobs:
                       @Override
                       public void onPageFinished(WebView view, String url) {
                           injectDualPlayerAutoPlayJs(view);
-                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 500);
-                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 1200);
-                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 2500);
-                          if (!ytId.isEmpty() && !fellBackToMobileWatch[0] && url != null && url.contains("/embed/")) {
-                              mainHandler.postDelayed(() -> {
-                                  if (dualWebView == view && !fellBackToMobileWatch[0]) {
-                                      view.evaluateJavascript(
-                                              "(function(){var err=document.querySelector('.ytp-error,.ytp-error-content-wrap');return err?'ERR':'OK';})()",
-                                              val -> {
-                                                  if (val != null && val.contains("ERR") && !fellBackToMobileWatch[0]) {
-                                                      fellBackToMobileWatch[0] = true;
-                                                      view.loadUrl("https://m.youtube.com/watch?v=" + ytId);
-                                                  }
-                                              });
-                                  }
-                              }, 1800);
-                          }
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 450);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 1100);
+                          mainHandler.postDelayed(() -> injectDualPlayerAutoPlayJs(view), 2200);
                           if (primaryWv != null) {
                               resumePrimaryPlayerIfNeeded(primaryWv);
                           }
@@ -5140,20 +5231,46 @@ jobs:
                   dualMiniPlayerCard.bringToFront();
                   ensureGoldenButtonVisible();
 
-                  Toast.makeText(this, "🎬 تم تشغيل المشغل الثاني بسرعة " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
+                  Toast.makeText(this, "🎬 جاري تشغيل المشغل الثاني بسرعة " + String.format(Locale.US, "%.2fx", dualPlaybackRate), Toast.LENGTH_SHORT).show();
+
+                  final WebView targetDualWv = dualWebView;
                   if (!ytId.isEmpty()) {
-                      java.util.Map<String, String> headers = new java.util.HashMap<>();
-                      headers.put("Referer", "https://www.youtube.com/");
-                      dualWebView.loadUrl(playUrl, headers);
+                      // استخراج رابط الفيديو المباشر لتشغيله فوراً في مشغل HTML5 أصلي دون تجمد الصورة المصغرة أو قيود Embed
+                      targetDualWv.loadDataWithBaseURL("https://www.youtube.com/",
+                              "<html><body style='margin:0;background:#000;color:#FBBF24;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;font-size:13px;'>⏳ جاري تشغيل الفيديو بسرعة " + String.format(Locale.US, "%.2fx", dualPlaybackRate) + "...</body></html>",
+                              "text/html", "UTF-8", null);
+                      final String cookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+                      new Thread(() -> {
+                          com.novabrowser.app.utils.YouTubeStreamResolver.ResolvedStreams rs =
+                                  com.novabrowser.app.utils.YouTubeStreamResolver.resolveVideoStreams(ytId, cookies);
+                          String directStream = rs.pickForQualityIndex(2); // 480p/360p سريعة وخفيفة للتشغيل المزدوج
+                          if (directStream.isEmpty()) directStream = rs.pickForQualityIndex(1);
+                          final String resolvedStream = directStream;
+                          runOnUiThread(() -> {
+                              if (dualWebView != targetDualWv) return;
+                              if (!resolvedStream.isEmpty()) {
+                                  currentDualVideoUrl = resolvedStream;
+                                  targetDualWv.getSettings().setUserAgentString(
+                                          com.novabrowser.app.utils.YouTubeStreamResolver.getMatchingUserAgentForUrl(resolvedStream));
+                                  String html = buildNativeDualPlayerHtml(resolvedStream, fallbackMobileUrl);
+                                  targetDualWv.loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "UTF-8", null);
+                              } else {
+                                  targetDualWv.loadUrl(fallbackMobileUrl);
+                              }
+                          });
+                      }).start();
+                  } else if (AdBlocker.isMediaOrDownloadableUrl(rawUrl) && !rawUrl.contains(".m3u8")) {
+                      String html = buildNativeDualPlayerHtml(rawUrl, rawUrl);
+                      targetDualWv.loadDataWithBaseURL(rawUrl, html, "text/html", "UTF-8", null);
                   } else {
-                      dualWebView.loadUrl(playUrl);
+                      targetDualWv.loadUrl(rawUrl);
                   }
 
                   // ضمان استمرار المشغل الرئيسي بسرعة 1.0x دون انقطاع
                   if (primaryWv != null) {
-                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 500);
-                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 1400);
-                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 2800);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 400);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 1200);
+                      mainHandler.postDelayed(() -> resumePrimaryPlayerIfNeeded(primaryWv), 2500);
                   }
               }
 
