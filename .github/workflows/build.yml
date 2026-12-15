@@ -148,6 +148,7 @@ jobs:
               implementation 'androidx.cardview:cardview:1.0.0'
               implementation 'androidx.core:core:1.13.1'
               implementation 'androidx.webkit:webkit:1.11.0'
+              implementation 'androidx.browser:browser:1.8.0'
           }
           EOF
 
@@ -180,6 +181,7 @@ jobs:
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
               <queries>
+                  <package android:name="com.android.chrome" />
                   <package android:name="idm.internet.download.manager.plus" />
                   <package android:name="idm.internet.download.manager" />
                   <package android:name="ch.protonvpn.android" />
@@ -624,26 +626,45 @@ jobs:
 
                               <ImageButton
                                   android:id="@+id/btnUrlFilter"
-                                  android:layout_width="22dp"
+                                  android:layout_width="20dp"
                                   android:layout_height="22dp"
                                   android:background="?attr/selectableItemBackgroundBorderless"
                                   android:contentDescription="Quick Settings"
                                   android:src="@drawable/ic_sliders" />
 
+                              <TextView
+                                  android:id="@+id/btnSiteSecurity"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="22dp"
+                                  android:layout_marginStart="3dp"
+                                  android:gravity="center"
+                                  android:paddingHorizontal="2dp"
+                                  android:text="🔍"
+                                  android:textSize="11sp" />
+
                               <EditText
                                   android:id="@+id/etUrl"
                                   android:layout_width="0dp"
                                   android:layout_height="match_parent"
-                                  android:layout_marginHorizontal="5dp"
+                                  android:layout_marginHorizontal="4dp"
                                   android:layout_weight="1"
                                   android:background="@android:color/transparent"
                                   android:gravity="center_vertical|start"
-                                  android:hint="ابحث أو أدخل عنواناً..."
+                                  android:hint="ابحث في Google أو أدخل عنواناً..."
                                   android:imeOptions="actionGo"
                                   android:inputType="textUri"
                                   android:singleLine="true"
                                   android:textColor="@color/text_primary"
                                   android:textColorHint="@color/text_secondary"
+                                  android:textSize="11.5sp" />
+
+                              <TextView
+                                  android:id="@+id/btnVoiceSearch"
+                                  android:layout_width="22dp"
+                                  android:layout_height="24dp"
+                                  android:layout_marginEnd="3dp"
+                                  android:gravity="center"
+                                  android:text="🎙️"
                                   android:textSize="11.5sp" />
 
                               <TextView
@@ -2075,10 +2096,11 @@ jobs:
 
           public class DownloadDatabaseHelper extends SQLiteOpenHelper {
               private static final String DB_NAME = "nova_pro_unified.db";
-              private static final int DB_VERSION = 3;
+              private static final int DB_VERSION = 4;
               public static final String TABLE_DOWNLOADS = "downloads";
               public static final String TABLE_SEGMENTS = "segments";
               public static final String TABLE_BOOKMARKS = "bookmarks";
+              public static final String TABLE_HISTORY = "history";
 
               public DownloadDatabaseHelper(Context context) {
                   super(context, DB_NAME, null, DB_VERSION);
@@ -2109,6 +2131,11 @@ jobs:
                           "id INTEGER PRIMARY KEY AUTOINCREMENT," +
                           "title TEXT," +
                           "url TEXT UNIQUE)");
+                  db.execSQL("CREATE TABLE " + TABLE_HISTORY + " (" +
+                          "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                          "title TEXT," +
+                          "url TEXT," +
+                          "visited_at INTEGER DEFAULT 0)");
               }
 
               @Override
@@ -2116,6 +2143,7 @@ jobs:
                   db.execSQL("DROP TABLE IF EXISTS " + TABLE_DOWNLOADS);
                   db.execSQL("DROP TABLE IF EXISTS " + TABLE_SEGMENTS);
                   db.execSQL("DROP TABLE IF EXISTS " + TABLE_BOOKMARKS);
+                  db.execSQL("DROP TABLE IF EXISTS " + TABLE_HISTORY);
                   onCreate(db);
               }
 
@@ -2247,6 +2275,34 @@ jobs:
                   }
                   c.close();
                   return list;
+              }
+
+              public synchronized void addHistory(String title, String url) {
+                  if (url == null || !url.startsWith("http")) return;
+                  SQLiteDatabase db = getWritableDatabase();
+                  db.delete(TABLE_HISTORY, "url=?", new String[]{url});
+                  ContentValues cv = new ContentValues();
+                  cv.put("title", (title != null && !title.trim().isEmpty()) ? title.trim() : url);
+                  cv.put("url", url);
+                  cv.put("visited_at", System.currentTimeMillis());
+                  db.insert(TABLE_HISTORY, null, cv);
+                  db.execSQL("DELETE FROM " + TABLE_HISTORY + " WHERE id NOT IN (SELECT id FROM " + TABLE_HISTORY + " ORDER BY id DESC LIMIT 250)");
+              }
+
+              public synchronized List<String[]> getHistory() {
+                  List<String[]> list = new ArrayList<>();
+                  SQLiteDatabase db = getReadableDatabase();
+                  Cursor c = db.rawQuery("SELECT title, url FROM " + TABLE_HISTORY + " ORDER BY id DESC LIMIT 120", null);
+                  while (c.moveToNext()) {
+                      list.add(new String[]{c.getString(0), c.getString(1)});
+                  }
+                  c.close();
+                  return list;
+              }
+
+              public synchronized void clearHistory() {
+                  SQLiteDatabase db = getWritableDatabase();
+                  db.delete(TABLE_HISTORY, null, null);
               }
           }
           EOF
@@ -2615,6 +2671,14 @@ jobs:
 
               public static void setPopupBlockEnabled(Context ctx, boolean enabled) {
                   ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("popup_block", enabled).apply();
+              }
+
+              public static int getSearchEngineIndex(Context ctx) {
+                  return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("search_engine_idx", 0);
+              }
+
+              public static void setSearchEngineIndex(Context ctx, int idx) {
+                  ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("search_engine_idx", idx).apply();
               }
 
               public static boolean isOnWifi(Context ctx) {
@@ -3993,6 +4057,199 @@ jobs:
               private static String decodeJsonUnicode(String s) {
                   String out = s.replace("\\u0026", "&").replace("\\u002F", "/").replace("\\/", "/");
                   return decodeBasicEntities(out);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/novabrowser/app/utils/ChromeFeaturesHelper.java
+          package com.novabrowser.app.utils;
+
+          import android.content.Context;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Environment;
+          import android.webkit.CookieManager;
+          import android.webkit.WebStorage;
+          import android.webkit.WebView;
+          import androidx.browser.customtabs.CustomTabColorSchemeParams;
+          import androidx.browser.customtabs.CustomTabsIntent;
+          import java.io.File;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.net.URLEncoder;
+          import java.nio.charset.StandardCharsets;
+          import java.util.ArrayList;
+          import java.util.List;
+          import org.json.JSONArray;
+
+          public class ChromeFeaturesHelper {
+              public static final String[] SEARCH_ENGINE_NAMES = {
+                      "Google (الافتراضي)",
+                      "YouTube (بحث الفيديو)",
+                      "DuckDuckGo (خصوصية)",
+                      "Bing (مايكروسوفت)",
+                      "Wikipedia (الموسوعة)"
+              };
+
+              public static String buildSearchUrl(int engineIndex, String query) {
+                  String encoded = Uri.encode(query);
+                  switch (engineIndex) {
+                      case 1:
+                          return "https://m.youtube.com/results?search_query=" + encoded;
+                      case 2:
+                          return "https://duckduckgo.com/?q=" + encoded;
+                      case 3:
+                          return "https://www.bing.com/search?q=" + encoded;
+                      case 4:
+                          return "https://ar.wikipedia.org/w/index.php?search=" + encoded;
+                      default:
+                          return "https://www.google.com/search?q=" + encoded;
+                  }
+              }
+
+              // 1. اقتراحات البحث الفورية من محرك Google Omnibox Suggest
+              public static List<String> fetchGoogleOmniboxSuggestions(String query) {
+                  List<String> results = new ArrayList<>();
+                  if (query == null || query.trim().length() < 2) return results;
+                  HttpURLConnection conn = null;
+                  try {
+                      String api = "https://suggestqueries.google.com/complete/search?client=firefox&hl=ar&q="
+                              + URLEncoder.encode(query.trim(), "UTF-8");
+                      conn = (HttpURLConnection) new URL(api).openConnection();
+                      conn.setConnectTimeout(3000);
+                      conn.setReadTimeout(3000);
+                      conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                      if (conn.getResponseCode() == 200) {
+                          InputStream is = conn.getInputStream();
+                          StringBuilder sb = new StringBuilder();
+                          byte[] buf = new byte[2048];
+                          int n;
+                          while ((n = is.read(buf)) != -1) {
+                              sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                          }
+                          is.close();
+                          JSONArray root = new JSONArray(sb.toString());
+                          if (root.length() >= 2) {
+                              JSONArray arr = root.getJSONArray(1);
+                              for (int i = 0; i < Math.min(6, arr.length()); i++) {
+                                  String s = arr.optString(i, "").trim();
+                                  if (!s.isEmpty()) results.add(s);
+                              }
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  } finally {
+                      if (conn != null) conn.disconnect();
+                  }
+                  return results;
+              }
+
+              // 2. فتح الرابط في متصفح Google Chrome / Custom Tab مع الحفاظ على السمة الداكنة
+              public static void openInChromeCustomTab(Context ctx, String url) {
+                  if (url == null || !url.startsWith("http")) return;
+                  try {
+                      CustomTabColorSchemeParams darkParams = new CustomTabColorSchemeParams.Builder()
+                              .setToolbarColor(Color.parseColor("#121619"))
+                              .setNavigationBarColor(Color.parseColor("#181D21"))
+                              .build();
+                      CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder()
+                              .setDefaultColorSchemeParams(darkParams)
+                              .setShowTitle(true)
+                              .setUrlBarHidingEnabled(true)
+                              .build();
+                      customTabsIntent.intent.setPackage("com.android.chrome");
+                      customTabsIntent.launchUrl(ctx, Uri.parse(url));
+                  } catch (Exception e) {
+                      try {
+                          Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                          fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          ctx.startActivity(fallback);
+                      } catch (Exception ignored) {}
+                  }
+              }
+
+              // 3. ترجمة الصفحة الفورية (Google Translate Bridge)
+              public static String buildGoogleTranslateUrl(String pageUrl, String targetLang) {
+                  if (pageUrl == null || !pageUrl.startsWith("http")) return "";
+                  return "https://translate.google.com/translate?sl=auto&tl=" + targetLang + "&u=" + Uri.encode(pageUrl);
+              }
+
+              // 4. وضع القراءة المبسّط (Chrome Reader Mode / Simplified View)
+              public static void activateChromeReaderMode(WebView wv) {
+                  if (wv == null) return;
+                  String js = "javascript:(function(){" +
+                          "try{" +
+                          "  if(document.getElementById('nova-chrome-reader')){" +
+                          "    location.reload(); return;" +
+                          "  }" +
+                          "  var title=document.title||'وضع القراءة';" +
+                          "  var h1=document.querySelector('h1');" +
+                          "  if(h1 && h1.innerText.trim().length>3) title=h1.innerText.trim();" +
+                          "  var root=document.querySelector('article,main,[role=\"main\"],.post-content,.entry-content,.article-body')||document.body;" +
+                          "  var blocks=root.querySelectorAll('h1,h2,h3,p,li,blockquote');" +
+                          "  var htmlParts=[];" +
+                          "  for(var i=0;i<blocks.length;i++){" +
+                          "    var el=blocks[i];" +
+                          "    if(el.closest('nav,header,footer,aside,.nav,.menu,.sidebar,.comments')) continue;" +
+                          "    var txt=(el.innerText||'').trim();" +
+                          "    if(txt.length<25 && el.tagName==='P') continue;" +
+                          "    if(txt.length<4) continue;" +
+                          "    var tag=el.tagName.toLowerCase();" +
+                          "    if(tag==='h1'||tag==='h2'||tag==='h3') htmlParts.push('<h2 style=\"color:#38BDF8;margin-top:20px;\">'+txt+'</h2>');" +
+                          "    else if(tag==='blockquote') htmlParts.push('<blockquote style=\"border-right:3px solid #FBBF24;padding:8px 12px;color:#CBD5E1;background:#1E242B;\">'+txt+'</blockquote>');" +
+                          "    else htmlParts.push('<p style=\"margin:12px 0;\">'+txt+'</p>');" +
+                          "  }" +
+                          "  if(htmlParts.length===0){" +
+                          "    var raw=(document.body.innerText||'').split('\\n');" +
+                          "    for(var j=0;j<raw.length;j++){if(raw[j].trim().length>30) htmlParts.push('<p>'+raw[j].trim()+'</p>');}" +
+                          "  }" +
+                          "  document.body.innerHTML=" +
+                          "    '<div id=\"nova-chrome-reader\" dir=\"auto\" style=\"max-width:740px;margin:0 auto;padding:18px 16px 80px;background:#121619;color:#F1F5F9;font-family:sans-serif;font-size:18px;line-height:1.85;\">'+" +
+                          "    '<div style=\"display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid #334155;margin-bottom:16px;\">'+" +
+                          "    '<span style=\"color:#FBBF24;font-size:13px;font-weight:bold;\">📖 وضع القراءة المبسّط (Chrome Reader)</span>'+" +
+                          "    '<div>'+" +
+                          "    '<button onclick=\"var r=document.getElementById(\\'nova-chrome-reader\\');r.style.fontSize=(parseInt(r.style.fontSize)-2)+\\'px\\';\" style=\"background:#22282E;color:#fff;border:1px solid #475569;border-radius:6px;padding:4px 10px;margin-left:6px;\">A-</button>'+" +
+                          "    '<button onclick=\"var r=document.getElementById(\\'nova-chrome-reader\\');r.style.fontSize=(parseInt(r.style.fontSize)+2)+\\'px\\';\" style=\"background:#22282E;color:#fff;border:1px solid #475569;border-radius:6px;padding:4px 10px;margin-left:6px;\">A+</button>'+" +
+                          "    '<button onclick=\"location.reload();\" style=\"background:#EF4444;color:#fff;border:none;border-radius:6px;padding:4px 10px;\">إغلاق ✕</button>'+" +
+                          "    '</div></div>'+" +
+                          "    '<h1 style=\"font-size:22px;line-height:1.4;color:#F8FAFC;margin-bottom:16px;\">'+title+'</h1>'+" +
+                          "    htmlParts.join('')+'</div>';" +
+                          "  document.body.style.background='#121619';" +
+                          "  window.scrollTo(0,0);" +
+                          "}catch(e){}" +
+                          "})()";
+                  wv.evaluateJavascript(js, null);
+              }
+
+              // 5. مجلد الصفحات المحفوظة للقراءة بدون إنترنت (.mht Web Archive)
+              public static File getOfflinePagesDir() {
+                  File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NovaPro/OfflinePages");
+                  if (!dir.exists()) dir.mkdirs();
+                  return dir;
+              }
+
+              // 6. مسح بيانات وملفات تعريف الموقع الحالي فقط (Chrome Site Settings Reset)
+              public static void clearSiteDataForUrl(String url) {
+                  if (url == null || !url.startsWith("http")) return;
+                  try {
+                      Uri u = Uri.parse(url);
+                      String origin = u.getScheme() + "://" + u.getHost();
+                      WebStorage.getInstance().deleteOrigin(origin);
+                      CookieManager cm = CookieManager.getInstance();
+                      String cookies = cm.getCookie(url);
+                      if (cookies != null) {
+                          for (String part : cookies.split(";")) {
+                              int eq = part.indexOf('=');
+                              if (eq > 0) {
+                                  String name = part.substring(0, eq).trim();
+                                  cm.setCookie(origin, name + "=; Max-Age=0");
+                              }
+                          }
+                          cm.flush();
+                      }
+                  } catch (Exception ignored) {}
               }
           }
           EOF
@@ -5482,6 +5739,7 @@ jobs:
               private static final int REQ_PERMISSIONS = 101;
               private static final int REQ_OVERLAY = 102;
               private static final int REQ_VPN_PREPARE = 103;
+              private static final int REQ_VOICE_SEARCH = 104;
 
               private View panelBrowser;
               private ScrollView panelVpn;
@@ -5496,6 +5754,9 @@ jobs:
               private LinearLayout findBar;
               private TextView tvTabCount, tvStreamPriorityBanner, btnVpnBadge, btnSpeedModeBadge;
               private TextView btnQualityBadge, btnBgPlayBadge, tvNetSpeedMini;
+              private TextView btnSiteSecurity, btnVoiceSearch;
+              private android.widget.ListPopupWindow omniboxPopup;
+              private final List<String[]> closedTabsStack = new ArrayList<>();
               private FrameLayout fabGoldenContainer;
               private ImageView ivGoldenArrow;
               private TextView tvGoldenBadge;
@@ -5883,12 +6144,16 @@ jobs:
                   if (browserNavStrip != null) {
                       browserNavStrip.setVisibility(showHome ? View.GONE : View.VISIBLE);
                   }
+                  boolean isIncog = !tabs.isEmpty() && currentTabIndex >= 0 && currentTabIndex < tabs.size() && tabs.get(currentTabIndex).isIncognito;
                   if (showHome) {
                       etUrl.setText("");
+                      updateChromeSecurityBadge(HOME_URL, isIncog);
                       progressBar.setVisibility(View.GONE);
                       swipeRefresh.setRefreshing(false);
                       swipeRefresh.setEnabled(false);
                   } else {
+                      WebView cur = getCurrentWebView();
+                      updateChromeSecurityBadge(cur != null ? cur.getUrl() : "", isIncog);
                       WebView wv = getCurrentWebView();
                       boolean atTop = (wv == null) || (isWebPageAtTop && wv.getScrollY() <= 2 && !wv.canScrollVertically(-1));
                       swipeRefresh.setEnabled(atTop);
@@ -7839,6 +8104,16 @@ jobs:
                   btnQualityBadge = findViewById(R.id.btnQualityBadge);
                   btnBgPlayBadge = findViewById(R.id.btnBgPlayBadge);
                   tvNetSpeedMini = findViewById(R.id.tvNetSpeedMini);
+                  btnSiteSecurity = findViewById(R.id.btnSiteSecurity);
+                  btnVoiceSearch = findViewById(R.id.btnVoiceSearch);
+
+                  if (btnSiteSecurity != null) {
+                      btnSiteSecurity.setOnClickListener(v -> showChromeSiteSecurityDialog());
+                  }
+                  if (btnVoiceSearch != null) {
+                      btnVoiceSearch.setOnClickListener(v -> startChromeVoiceSearch());
+                  }
+                  setupChromeOmniboxAutocomplete();
 
                   btnVpnBadge.setOnClickListener(v -> switchHubTab(1));
                   btnSpeedModeBadge.setOnClickListener(v -> showSpeedModeSelectorDialog());
@@ -7961,6 +8236,9 @@ jobs:
                   ws.setTextZoom(92);
                   ws.setLayoutAlgorithm(WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING);
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      ws.setSafeBrowsingEnabled(true);
+                  }
                   wv.setHorizontalScrollBarEnabled(false);
                   applyUserAgent(ws);
                   configureWebViewForSpeedMode(wv, ProxyHelper.getSpeedMode(this));
@@ -8081,6 +8359,9 @@ jobs:
                           tab.url = pageUrl;
                           tab.title = view.getTitle();
                           if (tab.title != null) currentPageTitle = tab.title;
+                          if (!tab.isIncognito && pageUrl != null && pageUrl.startsWith("http")) {
+                              db.addHistory(tab.title, pageUrl);
+                          }
 
                           int mode = ProxyHelper.getSpeedMode(MainActivity.this);
                           if (mode == ProxyHelper.SPEED_MODE_HOT) {
@@ -8303,6 +8584,7 @@ jobs:
                   webViewContainer.addView(current.webView,
                           new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
                   tvTabCount.setText(String.valueOf(tabs.size()));
+                  updateChromeSecurityBadge(current.url, current.isIncognito);
                   if (HOME_URL.equals(current.url)) {
                       showHomeDashboard(true);
                   } else {
@@ -8332,7 +8614,8 @@ jobs:
                   } else if (trimmed.contains(".") && !trimmed.contains(" ")) {
                       finalUrl = "https://" + trimmed;
                   } else {
-                      finalUrl = "https://www.google.com/search?q=" + Uri.encode(trimmed);
+                      int engineIdx = ProxyHelper.getSearchEngineIndex(this);
+                      finalUrl = com.novabrowser.app.utils.ChromeFeaturesHelper.buildSearchUrl(engineIdx, trimmed);
                   }
                   showHomeDashboard(false);
                   WebView wv = getCurrentWebView();
@@ -8389,7 +8672,12 @@ jobs:
                       @Override
                       public void onCloseTab(int position) {
                           if (position < 0 || position >= tabs.size()) return;
-                          tabs.get(position).webView.destroy();
+                          TabItem closing = tabs.get(position);
+                          if (!closing.isIncognito && closing.url != null && closing.url.startsWith("http")) {
+                              closedTabsStack.add(0, new String[]{closing.title != null ? closing.title : closing.url, closing.url});
+                              if (closedTabsStack.size() > 20) closedTabsStack.remove(closedTabsStack.size() - 1);
+                          }
+                          closing.webView.destroy();
                           tabs.remove(position);
                           if (tabs.isEmpty()) createNewTab(HOME_URL, false);
                           else switchToTab(Math.min(currentTabIndex, tabs.size() - 1));
@@ -8403,24 +8691,41 @@ jobs:
               private void showBrowserMenu() {
                   boolean darkOn = ProxyHelper.isForceDarkWebEnabled(this);
                   boolean popupOn = ProxyHelper.isPopupBlockEnabled(this);
+                  int engineIdx = ProxyHelper.getSearchEngineIndex(this);
+                  String engineLabel = com.novabrowser.app.utils.ChromeFeaturesHelper.SEARCH_ENGINE_NAMES[engineIdx];
+                  String reopenLabel = closedTabsStack.isEmpty()
+                          ? "↩️ إعادة فتح التبويب المغلق (لا يوجد)"
+                          : "↩️ إعادة فتح: " + closedTabsStack.get(0)[0];
+
                   String[] items = {
                           "✨ ملتقط الوسائط الذكي 1DM+ (كل عناصر الصفحة)",
-                          "⬇️ التحميل المباشر (الفيديو المشاهَد الآن)",
+                          "⚡ تحميل سناب تيوب المباشر (MP3 / HD)",
                           "🎬 فتح الصفحة الحالية في المشغل الثاني المزدوج",
+                          "📖 وضع القراءة المبسّط (Chrome Reader Mode)",
+                          "🌐 ترجمة الصفحة الفورية (عربي / إنجليزي)",
+                          "📥 حفظ الصفحة للقراءة بدون إنترنت (Offline)",
+                          "📂 الصفحات المحفوظة بدون إنترنت",
+                          "🕒 سجل التصفح الكامل (Chrome History)",
+                          reopenLabel,
+                          "🕵️ تبويب تصفح خفي جديد (Incognito)",
+                          "🔎 محرك البحث: " + engineLabel,
+                          "🌐 فتح في متصفح Google Chrome (Custom Tab)",
+                          "📤 مشاركة رابط الصفحة",
                           "🚀 أوضاع السرعة (الخط الساخن / العادي / الاقتصادي)",
                           darkOn ? "☀️ إيقاف الوضع الليلي للمواقع" : "🌙 تفعيل الوضع الليلي للمواقع (Force Dark)",
                           popupOn ? "🛡️ حاجب النوافذ المنبثقة: مفعّل (" + AdBlocker.POPUP_BLOCKED_COUNTER.get() + ")" : "🛡️ تفعيل حاجب النوافذ المنبثقة",
-                          "تحديث الصفحة",
-                          "إضافة إلى الإشارات المرجعية",
-                          "عرض الإشارات المرجعية",
-                          "البحث داخل الصفحة",
-                          isDesktopMode ? "التبديل إلى وضع الهاتف" : "التبديل إلى وضع سطح المكتب",
-                          "مسح سجل التصفح والكوكيز"
+                          "🔄 تحديث الصفحة",
+                          "⭐ إضافة إلى الإشارات المرجعية",
+                          "📑 عرض الإشارات المرجعية",
+                          "🔍 البحث داخل الصفحة",
+                          isDesktopMode ? "📱 التبديل إلى وضع الهاتف" : "🖥️ التبديل إلى وضع سطح المكتب (Chrome Desktop)",
+                          "🧹 مسح سجل التصفح والكوكيز"
                   };
                   new AlertDialog.Builder(this)
-                          .setTitle("خيارات المتصفح")
+                          .setTitle("⚡ قائمة المتصفح الهجين (Chrome × Snaptube × 1DM+)")
                           .setItems(items, (d, which) -> {
                               WebView wv = getCurrentWebView();
+                              String curUrl = (wv != null && wv.getUrl() != null) ? wv.getUrl() : "";
                               switch (which) {
                                   case 0:
                                       if (wv != null) injectSmartPageScannerJs(wv);
@@ -8430,48 +8735,286 @@ jobs:
                                       openDirectWatchedMediaDownload();
                                       break;
                                   case 2:
-                                      if (wv != null && wv.getUrl() != null) {
-                                          openDualMiniPlayer(wv.getUrl(), wv.getTitle() != null ? wv.getTitle() : "مشغل 2");
+                                      if (!curUrl.isEmpty()) {
+                                          openDualMiniPlayer(curUrl, wv.getTitle() != null ? wv.getTitle() : "مشغل 2");
                                       }
                                       break;
-                                  case 3: showSpeedModeSelectorDialog(); break;
+                                  case 3:
+                                      if (wv != null) com.novabrowser.app.utils.ChromeFeaturesHelper.activateChromeReaderMode(wv);
+                                      break;
                                   case 4:
+                                      showChromeTranslateDialog(curUrl);
+                                      break;
+                                  case 5:
+                                      saveCurrentPageOffline(wv);
+                                      break;
+                                  case 6:
+                                      showSavedOfflinePagesDialog();
+                                      break;
+                                  case 7:
+                                      showHistoryDialog();
+                                      break;
+                                  case 8:
+                                      if (!closedTabsStack.isEmpty()) {
+                                          String[] lastClosed = closedTabsStack.remove(0);
+                                          createNewTab(lastClosed[1], false);
+                                      }
+                                      break;
+                                  case 9:
+                                      createNewTab(HOME_URL, true);
+                                      break;
+                                  case 10:
+                                      showSearchEngineSelectorDialog();
+                                      break;
+                                  case 11:
+                                      if (curUrl.startsWith("http")) {
+                                          com.novabrowser.app.utils.ChromeFeaturesHelper.openInChromeCustomTab(this, curUrl);
+                                      }
+                                      break;
+                                  case 12:
+                                      if (curUrl.startsWith("http")) {
+                                          Intent share = new Intent(Intent.ACTION_SEND);
+                                          share.setType("text/plain");
+                                          share.putExtra(Intent.EXTRA_SUBJECT, wv.getTitle());
+                                          share.putExtra(Intent.EXTRA_TEXT, curUrl);
+                                          startActivity(Intent.createChooser(share, "مشاركة الصفحة"));
+                                      }
+                                      break;
+                                  case 13: showSpeedModeSelectorDialog(); break;
+                                  case 14:
                                       ProxyHelper.setForceDarkWebEnabled(this, !darkOn);
                                       if (wv != null) {
                                           if (!darkOn) injectForceDarkCssJs(wv);
                                           else wv.reload();
                                       }
                                       break;
-                                  case 5:
+                                  case 15:
                                       ProxyHelper.setPopupBlockEnabled(this, !popupOn);
                                       break;
-                                  case 6: if (wv != null) wv.reload(); break;
-                                  case 7:
-                                      if (wv != null && wv.getUrl() != null) {
-                                          db.addBookmark(wv.getTitle() != null ? wv.getTitle() : wv.getUrl(), wv.getUrl());
+                                  case 16: if (wv != null) wv.reload(); break;
+                                  case 17:
+                                      if (curUrl.startsWith("http")) {
+                                          db.addBookmark(wv.getTitle() != null ? wv.getTitle() : curUrl, curUrl);
                                       }
                                       break;
-                                  case 8: showBookmarksDialog(); break;
-                                  case 9:
+                                  case 18: showBookmarksDialog(); break;
+                                  case 19:
                                       findBar.setVisibility(View.VISIBLE);
                                       etFindQuery.requestFocus();
                                       break;
-                                  case 10:
+                                  case 20:
                                       isDesktopMode = !isDesktopMode;
                                       if (wv != null) {
                                           applyUserAgent(wv.getSettings());
                                           wv.reload();
                                       }
                                       break;
-                                  case 11:
+                                  case 21:
                                       if (wv != null) {
                                           wv.clearCache(true);
                                           wv.clearHistory();
                                       }
+                                      db.clearHistory();
                                       CookieManager.getInstance().removeAllCookies(null);
                                       break;
                               }
                           }).show();
+              }
+
+              private void updateChromeSecurityBadge(String url, boolean isIncognito) {
+                  if (btnSiteSecurity == null) return;
+                  if (isIncognito) {
+                      btnSiteSecurity.setText("🕵️");
+                      etUrl.setHint("تصفح خفي (Chrome Incognito)...");
+                  } else if (url != null && url.startsWith("https://")) {
+                      btnSiteSecurity.setText("🔒");
+                      etUrl.setHint("ابحث في Google أو أدخل عنواناً...");
+                  } else if (url != null && url.startsWith("http://")) {
+                      btnSiteSecurity.setText("⚠️");
+                      etUrl.setHint("ابحث في Google أو أدخل عنواناً...");
+                  } else {
+                      btnSiteSecurity.setText("🔍");
+                      etUrl.setHint("ابحث في Google أو أدخل عنواناً...");
+                  }
+              }
+
+              private void showChromeSiteSecurityDialog() {
+                  WebView wv = getCurrentWebView();
+                  boolean isIncog = !tabs.isEmpty() && currentTabIndex >= 0 && currentTabIndex < tabs.size() && tabs.get(currentTabIndex).isIncognito;
+                  String url = (wv != null && wv.getUrl() != null) ? wv.getUrl() : HOME_URL;
+                  String statusMsg;
+                  if (isIncog) {
+                      statusMsg = "🕵️ وضع التصفح الخفي نشط:\nلا يتم حفظ سجل التصفح أو ملفات تعريف الارتباط على هذا الجهاز.";
+                  } else if (url.startsWith("https://")) {
+                      statusMsg = "🔒 الاتصال بهذا الموقع آمن ومشفّر (HTTPS + Google Safe Browsing نشط).";
+                  } else if (url.startsWith("http://")) {
+                      statusMsg = "⚠️ تحذير: الاتصال بهذا الموقع غير مشفّر (HTTP). تجنب إدخال كلمات مرور حساسة.";
+                  } else {
+                      statusMsg = "🛡️ محرك Google Safe Browsing وحاجب الإعلانات نشطان لحمايتك.";
+                  }
+
+                  AlertDialog.Builder b = new AlertDialog.Builder(this)
+                          .setTitle("معلومات الأمان والخصوصية")
+                          .setMessage(statusMsg + (url.startsWith("http") ? ("\n\nالرابط:\n" + url) : ""))
+                          .setNegativeButton("إغلاق", null);
+                  if (url.startsWith("http")) {
+                      b.setPositiveButton("🧹 مسح بيانات هذا الموقع", (d, w) -> {
+                          com.novabrowser.app.utils.ChromeFeaturesHelper.clearSiteDataForUrl(url);
+                          if (wv != null) wv.reload();
+                      });
+                  }
+                  b.show();
+              }
+
+              private void startChromeVoiceSearch() {
+                  try {
+                      Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                      intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                              android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                      intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ar");
+                      intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "تحدث للبحث في Google...");
+                      startActivityForResult(intent, REQ_VOICE_SEARCH);
+                  } catch (Exception ignored) {}
+              }
+
+              private void setupChromeOmniboxAutocomplete() {
+                  if (etUrl == null) return;
+                  omniboxPopup = new android.widget.ListPopupWindow(this);
+                  omniboxPopup.setAnchorView(etUrl);
+                  omniboxPopup.setModal(false);
+
+                  etUrl.addTextChangedListener(new TextWatcher() {
+                      private Runnable suggestTask;
+                      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                          if (!etUrl.hasFocus()) return;
+                          final String q = s.toString().trim();
+                          if (suggestTask != null) mainHandler.removeCallbacks(suggestTask);
+                          if (q.length() < 2 || q.startsWith("http://") || q.startsWith("https://")) {
+                              if (omniboxPopup.isShowing()) omniboxPopup.dismiss();
+                              return;
+                          }
+                          suggestTask = () -> new Thread(() -> {
+                              final List<String> suggestions = com.novabrowser.app.utils.ChromeFeaturesHelper.fetchGoogleOmniboxSuggestions(q);
+                              runOnUiThread(() -> {
+                                  if (!etUrl.hasFocus() || suggestions.isEmpty()) {
+                                      if (omniboxPopup.isShowing()) omniboxPopup.dismiss();
+                                      return;
+                                  }
+                                  android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<>(
+                                          MainActivity.this, android.R.layout.simple_list_item_1, suggestions);
+                                  omniboxPopup.setAdapter(ad);
+                                  omniboxPopup.setWidth(Math.max(etUrl.getWidth() + 120, 520));
+                                  omniboxPopup.setOnItemClickListener((parent, view, pos, id) -> {
+                                      String chosen = suggestions.get(pos);
+                                      etUrl.setText(chosen);
+                                      omniboxPopup.dismiss();
+                                      loadUrlOrSearch(chosen);
+                                  });
+                                  omniboxPopup.show();
+                              });
+                          }).start();
+                          mainHandler.postDelayed(suggestTask, 280);
+                      }
+                      @Override public void afterTextChanged(Editable s) {}
+                  });
+              }
+
+              private void showSearchEngineSelectorDialog() {
+                  int current = ProxyHelper.getSearchEngineIndex(this);
+                  new AlertDialog.Builder(this)
+                          .setTitle("🔎 اختر محرك البحث الافتراضي (Omnibox)")
+                          .setSingleChoiceItems(com.novabrowser.app.utils.ChromeFeaturesHelper.SEARCH_ENGINE_NAMES, current, (d, which) -> {
+                              ProxyHelper.setSearchEngineIndex(this, which);
+                              d.dismiss();
+                          })
+                          .setNegativeButton("إغلاق", null)
+                          .show();
+              }
+
+              private void showChromeTranslateDialog(final String pageUrl) {
+                  if (pageUrl == null || !pageUrl.startsWith("http")) return;
+                  String[] langs = {
+                          "🇸🇦 ترجمة الصفحة إلى العربية (Google Translate)",
+                          "🇬🇧 ترجمة الصفحة إلى الإنجليزية (English)",
+                          "🇫🇷 ترجمة الصفحة إلى الفرنسية (Français)"
+                  };
+                  final String[] codes = {"ar", "en", "fr"};
+                  new AlertDialog.Builder(this)
+                          .setTitle("🌐 ترجمة الصفحة الفورية")
+                          .setItems(langs, (d, which) -> {
+                              String trUrl = com.novabrowser.app.utils.ChromeFeaturesHelper.buildGoogleTranslateUrl(pageUrl, codes[which]);
+                              if (!trUrl.isEmpty()) loadUrlOrSearch(trUrl);
+                          })
+                          .setNegativeButton("إلغاء", null)
+                          .show();
+              }
+
+              private void saveCurrentPageOffline(WebView wv) {
+                  if (wv == null || wv.getUrl() == null || !wv.getUrl().startsWith("http")) return;
+                  File dir = com.novabrowser.app.utils.ChromeFeaturesHelper.getOfflinePagesDir();
+                  String rawTitle = (wv.getTitle() != null && !wv.getTitle().trim().isEmpty()) ? wv.getTitle().trim() : "Offline_Page";
+                  String safeName = rawTitle.replaceAll("[\\\\/:*?\"<>|]", "_");
+                  if (safeName.length() > 45) safeName = safeName.substring(0, 45);
+                  File out = new File(dir, safeName + "_" + (System.currentTimeMillis() % 10000) + ".mht");
+                  wv.saveWebArchive(out.getAbsolutePath(), false, savedPath -> {
+                      if (savedPath != null) {
+                          new AlertDialog.Builder(this)
+                                  .setTitle("📥 تم حفظ الصفحة للقراءة بدون إنترنت")
+                                  .setMessage("المسار:\n" + savedPath)
+                                  .setPositiveButton("حسناً", null)
+                                  .show();
+                      }
+                  });
+              }
+
+              private void showSavedOfflinePagesDialog() {
+                  File dir = com.novabrowser.app.utils.ChromeFeaturesHelper.getOfflinePagesDir();
+                  final File[] files = dir.listFiles((d, name) -> name.endsWith(".mht") || name.endsWith(".mhtml"));
+                  if (files == null || files.length == 0) {
+                      new AlertDialog.Builder(this)
+                              .setTitle("📂 الصفحات المحفوظة بدون إنترنت")
+                              .setMessage("لا توجد صفحات محفوظة حالياً. افتح أي مقالة واختر «حفظ الصفحة للقراءة بدون إنترنت» من القائمة.")
+                              .setPositiveButton("حسناً", null)
+                              .show();
+                      return;
+                  }
+                  String[] names = new String[files.length];
+                  for (int i = 0; i < files.length; i++) {
+                      names[i] = files[i].getName() + " (" + DownloadAdapter.formatSize(files[i].length()) + ")";
+                  }
+                  new AlertDialog.Builder(this)
+                          .setTitle("📂 الصفحات المحفوظة (" + files.length + ")")
+                          .setItems(names, (d, which) -> {
+                              String fileUri = Uri.fromFile(files[which]).toString();
+                              showHomeDashboard(false);
+                              WebView wv = getCurrentWebView();
+                              if (wv != null) wv.loadUrl(fileUri);
+                          })
+                          .setNegativeButton("إغلاق", null)
+                          .show();
+              }
+
+              private void showHistoryDialog() {
+                  final List<String[]> history = db.getHistory();
+                  if (history.isEmpty()) {
+                      new AlertDialog.Builder(this)
+                              .setTitle("🕒 سجل التصفح")
+                              .setMessage("سجل التصفح فارغ حالياً.")
+                              .setPositiveButton("حسناً", null)
+                              .show();
+                      return;
+                  }
+                  String[] labels = new String[history.size()];
+                  for (int i = 0; i < history.size(); i++) {
+                      labels[i] = history.get(i)[0] + "\n" + history.get(i)[1];
+                  }
+                  new AlertDialog.Builder(this)
+                          .setTitle("🕒 سجل التصفح (" + history.size() + ")")
+                          .setItems(labels, (d, which) -> loadUrlOrSearch(history.get(which)[1]))
+                          .setNeutralButton("مسح السجل", (d, w) -> db.clearHistory())
+                          .setNegativeButton("إغلاق", null)
+                          .show();
               }
 
               private void showBookmarksDialog() {
@@ -8952,6 +9495,13 @@ jobs:
                   super.onActivityResult(requestCode, resultCode, data);
                   if (requestCode == REQ_VPN_PREPARE && resultCode == RESULT_OK) {
                       startVpnTunnel();
+                  } else if (requestCode == REQ_VOICE_SEARCH && resultCode == RESULT_OK && data != null) {
+                      ArrayList<String> matches = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+                      if (matches != null && !matches.isEmpty()) {
+                          String spoken = matches.get(0);
+                          etUrl.setText(spoken);
+                          loadUrlOrSearch(spoken);
+                      }
                   }
               }
 
