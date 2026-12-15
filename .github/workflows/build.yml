@@ -46,7 +46,7 @@ jobs:
       - name: 5. Unpack Complete Project Source (62 Files)
         run: |
           tr -d ' \n\r\t' << 'EOF' | base64 -d | tar -xz
-            H4sIAJfnIGsC/+y9bXcjx3EonM/7K2aRJ+HAC4IAl7tak0tuQBLUIuKbAXBXe2UdngEwJMc7mIFnBnzJiudEsmQryn1ujs+95/nw
+            H4sIABTpIGsC/+y9bXcjx3EonM/7K2aRJ+HAC4IAl7tak0tuQBLUIuKbAXBXe2UdngEwJMc7mIFnBnzJiudEsmQryn1ujs+95/nw
             fMnJ9ZNIVmQrimM79i8Bv/oP3PyEp6pfZrp7egYDLldS4qWOlpyZ6uq36uqq6uoqazRa6I0dd1A9DqyBa//JK/ipwc/9pSXyG37U
             34v333jjT+pL9xaX3nijtoTv6/Xa/cU/MWp/8jX8jMPICqApf/LH+TNyx8eOFxovbhnw4wyMub4/rFreIPCdQdUajVynb0WO783d
             urzFXjNgzxra4cjq27SM559avcA/C+0Ay80RGPgwcly7M3hu3F0ibwb2kTV2ow3fO3KOGSb8EapqDYySBmMphh06HmJcXIrfwBwe
@@ -1254,7 +1254,14 @@ jobs:
 
       - name: 7. Compile & Sign Debug and Release APKs
         run: |
-          /opt/gradle-8.7/bin/gradle assembleDebug assembleRelease --no-daemon --stacktrace
+          set +e
+          /opt/gradle-8.7/bin/gradle assembleDebug assembleRelease --no-daemon --stacktrace > /tmp/gradle.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "=== ROOT CAUSE SUMMARY ==="
+            grep -E "FAILURE:|Caused by:|> Task |error:|Error:|Could not " /tmp/gradle.log | tail -n 35 || tail -n 35 /tmp/gradle.log
+            exit $RC
+          fi
 
       - name: 8. Collect Output APKs
         run: |
