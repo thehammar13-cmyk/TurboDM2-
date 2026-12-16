@@ -1,4 +1,4 @@
-sha256:name: Build Nova Pro Super-App APK (v3.0.0-v52 - Turbo Speed x Zero-403 x Instant Resume)
+name: Build Nova Pro Super-App APK (v3.0.0-v52 - Turbo Speed x Zero-403 x Instant Resume)
 on:
   push:
     branches: [ main, master ]
