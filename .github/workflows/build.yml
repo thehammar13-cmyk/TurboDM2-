@@ -1,4 +1,4 @@
-name: Build Nova Pro Super-App APK (v3.0.0-v84 - 240p Default Priority x User-Added Sites Only x VPN & Batch Download Hide-From-Gallery (.nomedia) x True Video Count Smart Grabber x Query-ID/Lazy-Load/CSS-BG/JSON-LD 220-Video Scanner x Same-Page Multi-Download x Auto-VPN 20G)
+name: Build Nova Pro Super-App APK (v3.0.0-v85 - 240p Default Priority x User-Added Sites Only x VPN & Batch Download Hide-From-Gallery (.nomedia) x True Video Count Smart Grabber x Query-ID/Lazy-Load/CSS-BG/JSON-LD 220-Video Scanner x Same-Page Multi-Download x Auto-VPN 20G)
 on:
   push:
     branches: [ main, master ]
@@ -50,7 +50,7 @@ jobs:
             a+XGiY8k2pYiO7Kt/JLBV/+Bm59w965Hd1V1VT8AUJITwsvUdHfVrteuXbv2055M5vamrjdsHAT20HP+7Dn8zcPfzeVl8l/4U/+7
             eAt+LyzfWlpcunULf88vLMzfWP4za/7Pvoa/aRjZAXTlz/5r/k286YE7Dq23r1jw5w6tlwb+qGGPh4HvDhv2ZOK5Azty/fFLV06v
             sNes8NgeOeHEHji0ztg/svcC/2noBFjvJVIGPkxcz+kNn1hLy+TN0Nm3p1606o/33QMGCf+EptpDq6KBWInLjtwxQlxcjt/AGh44
-            kdAM/h05QQjgVv2hYy0sqK83oftWZakx35inkE/Jv6F7MHbHB7R/odDBwPEcO3SEN6R45AfOOgzR2od/qhVWqvHEOSGfKrV08W07
+            kdAM/h05QQjgVv2hYy0sqq83oftWZakx35inkE/Jv6F7MHbHB7R/odDBwPEcO3SEN6R45AfOOgzR2od/qhVWqvHEOSGfKrV08W07
             DJ/6AYwSR7iwuLR842ZFKga1m55rh7QEPKU+Z8M4FQZEdnf/ZOIUGIw4dmUmGqyKVAEWwt0/aY3tPc8ZWvu2p3yfBP7B1A6GOEGh
             BSu0Rld/W3hffYmXus7w67o/idyR+0OnER1HL9XqVlIimAKgBjy+pIyVotbe9EAZEnl3gP2zomDqaGeIIenWBJFPnKXQnwYDZxU+
             A17uuZ4bnVh/ZR/ZjygGNR61ur321ubuwi0FEQtXoR3w3HEkboU9P4i2xq0g8ANlUgeHzuBJl67EfVzYUChwClt06Eyc8dAZD9x4
@@ -3214,7 +3214,7 @@ jobs:
             W4XypYA5tB191fvzH27gzt67oDfR6/73Ou7fuj18rWk1QS5oOga63O+um5rjeA1yUpzL4eiuSxw9UxQB0uhfEUbrPwl8rv/Pcv+/
             rTW1Y72hN11fELD1lgU0ipEAgWyAhxegd+Vq70RD6+jNdehna+bAaW8x7ZB771i227v4S5AUanpLb9aAqZze1R3LbKN0kfgAt62a
             XoSFeuXu6Mmt1fduHXxw52Dn7gd/v7m+d3B3c+eD3avjvgE+pG1Z7o5t/aNedYtoQ+BucEto4YZzu23YKldbraVLRrNqtms69zbm
-            rX07Z2H5kR/5kR/5kR/5kR/5kR/5kR/5kR/5sZDHfwELNUiFALATAA==
+            rX07Z2H5kR/5kR/5kR/5kR/5kR/5kR/5kR/5sZDHfwGyvh23ALATAA==
           EOF
           FILE_COUNT=$(find app settings.gradle build.gradle gradle.properties -type f | wc -l)
           echo "Verified extracted project files: $FILE_COUNT"
@@ -3279,7 +3279,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || format('nova-pro-v3-{0}', github.run_number) }}
-          name: Nova Pro v3.0.0-v84 (240p Default Priority x User-Added Sites Only x VPN & Batch Download x Private Vault Hide-From-Gallery x True Video Count Smart Grabber x 220-Video Scanner x Same-Page Multi-Download x Auto-VPN 20G x Full Chrome)
+          name: Nova Pro v3.0.0-v85 (240p Default Priority x User-Added Sites Only x VPN & Batch Download x Private Vault Hide-From-Gallery x True Video Count Smart Grabber x 220-Video Scanner x Same-Page Multi-Download x Auto-VPN 20G x Full Chrome)
           files: output_apks/*.apk
           draft: false
           prerelease: false
