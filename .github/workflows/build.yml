@@ -1,4 +1,4 @@
-name: Build Nova Pro Super-App APK (v3.0.0-v104 (Turbo Dual Player: Warm WebView Reuse + Zero-Image-Waste Bandwidth Shield + 1.4s Fast-Start + Zero-Reflow JS + Thumbnail Burst Pause) - 240p Default Priority x User-Added Sites Only x Honest Connection Status & Batch Download Hide-From-Gallery (.nomedia) x True Video Count Smart Grabber x Query-ID/Lazy-Load/CSS-BG/JSON-LD 220-Video Scanner x Same-Page Multi-Download x Honest DNS/Proxy + External VPN Status)
+name: Build Nova Pro Super-App APK (v3.0.0-v104 (Turbo Dual Player - Warm WebView Reuse + Zero-Image-Waste Bandwidth Shield + 1.4s Fast-Start + Zero-Reflow JS + Thumbnail Burst Pause) - 240p Default Priority x User-Added Sites Only x Honest Connection Status & Batch Download Hide-From-Gallery (.nomedia) x True Video Count Smart Grabber x Query-ID/Lazy-Load/CSS-BG/JSON-LD 220-Video Scanner x Same-Page Multi-Download x Honest DNS/Proxy + External VPN Status)
 on:
   push:
     branches: [ main, master ]
@@ -4077,7 +4077,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || format('nova-pro-v3-{0}', github.run_number) }}
-          name: Nova Pro v3.0.0-v102 (True Media Guard >=2MB + Anti-Ad/Preview Verification + 4x Parallel Batch Capture + Clean Per-Card Duration & Size + Upgraded Clean Second Player) (240p Default Priority x User-Added Sites Only x Honest Connection Status & Batch Download x Private Vault Hide-From-Gallery x True Video Count Smart Grabber x 220-Video Scanner x Same-Page Multi-Download x Honest DNS/Proxy + External VPN Status x Full Chrome)
+          name: Nova Pro v3.0.0-v104 (Turbo Dual Player - Warm WebView Reuse + Zero-Image-Waste + Zero-Duplicate 5-Layer Engine + True Media Guard >=2MB) (240p Default Priority x User-Added Sites Only x Honest Connection Status & Batch Download x Private Vault Hide-From-Gallery x True Video Count Smart Grabber x 220-Video Scanner x Same-Page Multi-Download x Honest DNS/Proxy + External VPN Status x Full Chrome)
           files: output_apks/*.apk
           draft: false
           prerelease: false
